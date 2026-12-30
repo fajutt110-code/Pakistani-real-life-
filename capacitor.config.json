@@ -1,0 +1,11 @@
+{
+  "appId": "com.paklifesim.game",
+  "appName": "Pakistani Real Life Simulator",
+  "webDir": "dist",
+  "backgroundColor": "#121417",
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  }
+}

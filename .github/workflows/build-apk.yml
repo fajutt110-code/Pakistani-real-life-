@@ -1,0 +1,197 @@
+name: Build Offline Android APK
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    name: Build Pakistani Real Life Simulator APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Setup Java JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Gradle caching
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Install dependencies & build web game
+        run: |
+          bun install
+          bun run build
+          test -f dist/index.html
+
+      - name: Install Capacitor 7 & add Android platform
+        run: |
+          bun add @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
+          npx cap add android
+
+      - name: Apply custom app logo, landscape mode & fullscreen
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq python3-pil
+          python3 - <<'PY'
+          import os
+          import glob
+          import re
+          from PIL import Image, ImageDraw
+
+          logo_path = "public/pwa-512x512.png"
+          res_dir = "android/app/src/main/res"
+          logo = Image.open(logo_path).convert("RGBA")
+
+          densities = {
+              "mipmap-mdpi": (48, 108),
+              "mipmap-hdpi": (72, 162),
+              "mipmap-xhdpi": (96, 216),
+              "mipmap-xxhdpi": (144, 324),
+              "mipmap-xxxhdpi": (192, 432),
+          }
+
+          def make_circle(img, size):
+              big = size * 4
+              base = img.resize((big, big), Image.Resampling.LANCZOS)
+              mask = Image.new("L", (big, big), 0)
+              draw = ImageDraw.Draw(mask)
+              draw.ellipse((0, 0, big - 1, big - 1), fill=255)
+              out = Image.new("RGBA", (big, big), (0, 0, 0, 0))
+              out.paste(base, (0, 0), mask)
+              return out.resize((size, size), Image.Resampling.LANCZOS)
+
+          for folder, (icon_px, fg_px) in densities.items():
+              out_dir = os.path.join(res_dir, folder)
+              os.makedirs(out_dir, exist_ok=True)
+              logo.resize((icon_px, icon_px), Image.Resampling.LANCZOS).save(
+                  os.path.join(out_dir, "ic_launcher.png"), "PNG"
+              )
+              make_circle(logo, icon_px).save(
+                  os.path.join(out_dir, "ic_launcher_round.png"), "PNG"
+              )
+              # Full-bleed gradient logo fills the adaptive bleed zone cleanly with zero seam
+              logo.resize((fg_px, fg_px), Image.Resampling.LANCZOS).save(
+                  os.path.join(out_dir, "ic_launcher_foreground.png"), "PNG"
+              )
+
+          # Set matching emerald adaptive icon background
+          bg_xml = os.path.join(res_dir, "values", "ic_launcher_background.xml")
+          os.makedirs(os.path.dirname(bg_xml), exist_ok=True)
+          with open(bg_xml, "w", encoding="utf-8") as f:
+              f.write('<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#0b3d28</color>\n</resources>\n')
+
+          # Replace Capacitor default splash PNGs with centered game logo
+          for splash_path in glob.glob(os.path.join(res_dir, "drawable*", "splash.png")):
+              with Image.open(splash_path) as existing:
+                  w, h = existing.size
+              canvas = Image.new("RGBA", (w, h), (7, 38, 25, 255))
+              target = max(64, int(min(w, h) * 0.52))
+              icon = logo.resize((target, target), Image.Resampling.LANCZOS)
+              mask = Image.new("L", (target, target), 0)
+              draw = ImageDraw.Draw(mask)
+              r = max(12, target // 5)
+              draw.rounded_rectangle((0, 0, target - 1, target - 1), radius=r, fill=255)
+              canvas.paste(icon, ((w - target) // 2, (h - target) // 2), mask)
+              canvas.convert("RGB").save(splash_path, "PNG")
+
+          # Lock MainActivity to sensorLandscape without rewriting XML namespaces
+          manifest_path = "android/app/src/main/AndroidManifest.xml"
+          with open(manifest_path, "r", encoding="utf-8") as f:
+              manifest_xml = f.read()
+
+          def patch_main_activity(match):
+              tag = match.group(0)
+              if "android:screenOrientation=" in tag:
+                  tag = re.sub(
+                      r'android:screenOrientation="[^"]*"',
+                      'android:screenOrientation="sensorLandscape"',
+                      tag,
+                  )
+              else:
+                  tag = tag.replace(
+                      'android:name=".MainActivity"',
+                      'android:name=".MainActivity"\n            android:screenOrientation="sensorLandscape"',
+                      1,
+                  )
+              return tag
+
+          manifest_xml = re.sub(
+              r'<activity\b[^>]*android:name="\.MainActivity"[^>]*>',
+              patch_main_activity,
+              manifest_xml,
+              flags=re.DOTALL,
+          )
+          with open(manifest_path, "w", encoding="utf-8") as f:
+              f.write(manifest_xml)
+
+          # Enable true fullscreen inside AppTheme.NoActionBar without rewriting namespaces
+          styles_path = os.path.join(res_dir, "values", "styles.xml")
+          if os.path.exists(styles_path):
+              with open(styles_path, "r", encoding="utf-8") as f:
+                  styles_xml = f.read()
+              if "android:windowFullscreen" not in styles_xml:
+                  styles_xml = re.sub(
+                      r'(<style\s+name="AppTheme\.NoActionBar"[^>]*>)',
+                      r'\1\n        <item name="android:windowFullscreen">true</item>',
+                      styles_xml,
+                      count=1,
+                  )
+                  with open(styles_path, "w", encoding="utf-8") as f:
+                      f.write(styles_xml)
+
+          print("Applied custom icons, splash screens, landscape mode, and fullscreen successfully.")
+          PY
+
+      - name: Sync web build into Android project
+        run: npx cap sync android
+
+      - name: Build offline debug APK with Gradle
+        working-directory: ./android
+        run: |
+          yes | "${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Prepare downloadable APK file
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk Pakistani-Real-Life-Simulator.apk
+          ls -lh Pakistani-Real-Life-Simulator.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Pakistani-Real-Life-Simulator-APK
+          path: Pakistani-Real-Life-Simulator.apk
+          retention-days: 90
+
+      - name: Publish direct APK download on GitHub Releases
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        continue-on-error: true
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Pakistani Real Life Simulator (Offline APK)
+          body: |
+            Offline Android APK built automatically with the custom app logo, landscape mode, and fullscreen support.
+            Download **Pakistani-Real-Life-Simulator.apk** below and install it on your Android phone.
+          files: Pakistani-Real-Life-Simulator.apk
+          make_latest: 'true'
