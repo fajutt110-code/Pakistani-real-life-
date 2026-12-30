@@ -1,0 +1,1623 @@
+import * as THREE from 'three';
+import { MaterialLibrary } from './materials';
+import {
+  TextureBundle,
+  createHighwaySignTexture,
+  createSignboardTexture,
+  createStorefrontTexture,
+} from './textures';
+import {
+  buildAutoRickshaw,
+  buildBroadleafTree,
+  buildCar,
+  buildDatePalm,
+  buildMotorcycle,
+  buildStreetLamp,
+  buildTrafficSignal,
+} from './props';
+import { createPakistaniCharacter, HumanCharacter } from './character';
+import { ColliderBox, DrivableVehicle, InteractionZone, WorldContext } from './types';
+
+function groundHeightAt(x: number, z: number): number {
+  const ax = Math.abs(x);
+  // Central Boulevard
+  if (ax <= 0.88 && z > -70 && z < 44) return 0.22;
+  if (ax < 7.8) return 0.0;
+  // Cross-Avenues (E-W connecting all 3 avenues)
+  if (Math.abs(z - 16) < 4.6 || Math.abs(z + 18) < 4.6 || Math.abs(z + 48) < 4.6) return 0.0;
+  // West Auto Avenue (x = -36) & East Residential Avenue (x = +36)
+  if (Math.abs(ax - 36) < 5.2) return 0.0;
+  // Raised interlocking-tile sidewalk near Central Boulevard
+  if (ax >= 7.8 && ax <= 15.2) return 0.18;
+  return 0.02;
+}
+
+export function buildCityWorld(
+  mats: MaterialLibrary,
+  textures: TextureBundle,
+): WorldContext {
+  const group = new THREE.Group();
+  const colliders: ColliderBox[] = [];
+  const extraGeos: THREE.BufferGeometry[] = [];
+  const extraMats: THREE.Material[] = [];
+  const extraTexs: THREE.Texture[] = [];
+  const glowingWindows: THREE.MeshStandardMaterial[] = [];
+  const pedestrians: Array<{
+    char: HumanCharacter;
+    x: number;
+    baseZ: number;
+    range: number;
+    speed: number;
+    dir: number;
+    phase: number;
+  }> = [];
+  const movingTraffic: Array<{
+    mesh: THREE.Group;
+    driver: ReturnType<typeof createPakistaniCharacter>;
+    pose: 'car' | 'rickshaw';
+    axis?: 'x' | 'z';
+    dir: 1 | -1;
+    speed: number;
+    minZ: number;
+    maxZ: number;
+  }> = [];
+
+  const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
+    extraGeos.push(g);
+    return g;
+  };
+  const trackMat = <T extends THREE.Material>(m: T): T => {
+    extraMats.push(m);
+    return m;
+  };
+  const trackTex = <T extends THREE.Texture>(t: T): T => {
+    extraTexs.push(t);
+    return t;
+  };
+
+  // --- 1. Ground Apron Extending to Horizon Fog ---
+  const apron = new THREE.Mesh(
+    trackGeo(new THREE.PlaneGeometry(360, 360)),
+    trackMat(new THREE.MeshStandardMaterial({ color: 0x6f6e68, roughness: 0.96 })),
+  );
+  apron.rotation.x = -Math.PI * 0.5;
+  apron.position.y = -0.02;
+  apron.receiveShadow = true;
+  group.add(apron);
+
+  // --- 2. Multi-Lane Urban Asphalt Boulevard ---
+  const roadW = 15.6;
+  const roadLen = 180;
+  const asphalt = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(roadW, roadLen)), mats.asphalt);
+  asphalt.rotation.x = -Math.PI * 0.5;
+  asphalt.position.set(0, 0.0, -24);
+  asphalt.receiveShadow = true;
+  group.add(asphalt);
+
+  // White dashed lane markings
+  const lineMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xd8d6ce,
+      roughness: 0.85,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+    }),
+  );
+  const dashGeo = trackGeo(new THREE.PlaneGeometry(0.18, 2.8));
+  for (let z = -98; z <= 56; z += 6.2) {
+    for (const lx of [-4.2, 4.2]) {
+      const dash = new THREE.Mesh(dashGeo, lineMat);
+      dash.rotation.x = -Math.PI * 0.5;
+      dash.position.set(lx, 0.012, z);
+      group.add(dash);
+    }
+  }
+  // Zebra crossing near intersection
+  for (let zx = -roadW * 0.44; zx <= roadW * 0.44; zx += 1.25) {
+    if (Math.abs(zx) < 1.2) continue;
+    const stripe = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.65, 3.2)), lineMat);
+    stripe.rotation.x = -Math.PI * 0.5;
+    stripe.position.set(zx, 0.014, -4);
+    group.add(stripe);
+  }
+
+  // Central Landscaped Median Strip with Black & Yellow Pakistani Curb Stripes
+  const medianLen = 140;
+  const medianBase = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.75, 0.22, medianLen)), mats.curbStripe);
+  medianBase.position.set(0, 0.11, -24);
+  medianBase.receiveShadow = true;
+  medianBase.castShadow = true;
+  group.add(medianBase);
+
+  const medianGrass = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(1.38, medianLen - 0.8)), mats.grassField);
+  medianGrass.rotation.x = -Math.PI * 0.5;
+  medianGrass.position.set(0, 0.23, -24);
+  group.add(medianGrass);
+
+  // Raised Sidewalks (West & East)
+  for (const side of [-1, 1]) {
+    const swW = 7.4;
+    const swX = side * (roadW * 0.5 + swW * 0.5);
+    const sw = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(swW, 0.18, roadLen)), mats.sidewalk);
+    sw.position.set(swX, 0.09, -24);
+    sw.receiveShadow = true;
+    group.add(sw);
+
+    // Black & yellow painted curb edge
+    const curb = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, 0.2, roadLen)), mats.curbStripe);
+    curb.position.set(side * (roadW * 0.5 + 0.1), 0.1, -24);
+    curb.receiveShadow = true;
+    group.add(curb);
+  }
+
+  // --- 2b. OUTER AVENUES & 3 WIDE CROSS-STREETS (True Multi-District GTA City Grid!) ---
+  const sideAveGeo = trackGeo(new THREE.PlaneGeometry(10.4, 114));
+  for (const ax of [-36, 36]) {
+    const ave = new THREE.Mesh(sideAveGeo, mats.asphalt);
+    ave.rotation.x = -Math.PI * 0.5;
+    ave.position.set(ax, 0.008, -14);
+    ave.receiveShadow = true;
+    group.add(ave);
+    for (let z = -64; z <= 36; z += 7.5) {
+      const dash = new THREE.Mesh(dashGeo, lineMat);
+      dash.rotation.x = -Math.PI * 0.5;
+      dash.position.set(ax, 0.016, z);
+      group.add(dash);
+    }
+  }
+  const crossRoadGeo = trackGeo(new THREE.PlaneGeometry(162, 9.4));
+  for (const cz of [16, -18, -48]) {
+    const cross = new THREE.Mesh(crossRoadGeo, mats.asphalt);
+    cross.rotation.x = -Math.PI * 0.5;
+    cross.position.set(0, 0.009, cz);
+    cross.receiveShadow = true;
+    group.add(cross);
+  }
+
+  // --- 2c. MASSIVE GTA 5-AVENUE OUTER RING HIGHWAYS (x = ±72, z = -74 / +50) ---
+  const outerNSGeo = trackGeo(new THREE.PlaneGeometry(11.0, 146));
+  for (const ox of [-72, 72]) {
+    const oAve = new THREE.Mesh(outerNSGeo, mats.asphalt);
+    oAve.rotation.x = -Math.PI * 0.5;
+    oAve.position.set(ox, 0.008, -12);
+    oAve.receiveShadow = true;
+    group.add(oAve);
+    for (let z = -74; z <= 50; z += 9) {
+      const dash = new THREE.Mesh(dashGeo, lineMat);
+      dash.rotation.x = -Math.PI * 0.5;
+      dash.position.set(ox, 0.016, z);
+      group.add(dash);
+    }
+  }
+  const outerEWGeo = trackGeo(new THREE.PlaneGeometry(164, 10.6));
+  for (const oz of [-74, 50]) {
+    const oCross = new THREE.Mesh(outerEWGeo, mats.asphalt);
+    oCross.rotation.x = -Math.PI * 0.5;
+    oCross.position.set(0, 0.009, oz);
+    oCross.receiveShadow = true;
+    group.add(oCross);
+  }
+
+  // --- DEDICATED CITY -> VILLAGE GT ROAD HIGHWAY (x = 0, z = 24..88, seamless drive-through!) ---
+  const gtRoadC = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(11.8, 64)), mats.asphalt);
+  gtRoadC.rotation.x = -Math.PI * 0.5;
+  gtRoadC.position.set(0, 0.02, 56);
+  gtRoadC.receiveShadow = true;
+  group.add(gtRoadC);
+
+  const gtAmberMatC = trackMat(new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.72, polygonOffset: true, polygonOffsetFactor: -2 }));
+  for (let z = 28; z <= 82; z += 5.8) {
+    const dash = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.24, 3.0)), lineMat);
+    dash.rotation.x = -Math.PI * 0.5;
+    dash.position.set(0, 0.032, z);
+    group.add(dash);
+  }
+  for (const side of [-1, 1]) {
+    const curb = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.45, 0.16, 64)), mats.curbStripe);
+    curb.position.set(side * 6.1, 0.08, 56);
+    group.add(curb);
+    const edge = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.16, 62)), gtAmberMatC);
+    edge.rotation.x = -Math.PI * 0.5;
+    edge.position.set(side * 5.3, 0.03, 56);
+    group.add(edge);
+  }
+
+  // Grand City Highway Exit Arch at z = 42 with GT Road Signboard ("GT ROAD -> VILLAGE")
+  const archMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x1b4f39, roughness: 0.55 }));
+  for (const px of [-9.5, 9.5]) {
+    const pillar = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.4, 7.6, 1.4)), archMat);
+    pillar.position.set(px, 3.8, 42);
+    pillar.castShadow = true;
+    group.add(pillar);
+  }
+  const archBeam = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(20.6, 1.8, 1.8)), archMat);
+  archBeam.position.set(0, 7.4, 42);
+  group.add(archBeam);
+  const gtSignTexC = trackTex(createSignboardTexture({
+    title: 'GT ROAD → VILLAGE (DIRECT)',
+    urdu: 'جی ٹی روڈ · گاؤں کی طرف',
+    subtitle: 'DRIVE STRAIGHT TO ENTER VILLAGE',
+    bgColor: '#135733',
+  }));
+  const gtSignC = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(10.5, 1.65, 0.2)),
+    trackMat(new THREE.MeshStandardMaterial({ map: gtSignTexC, roughness: 0.45 })),
+  );
+  gtSignC.position.set(0, 7.1, 41.0);
+  gtSignC.rotation.y = Math.PI;
+  group.add(gtSignC);
+
+  // South Toll Booths (wide open center lane for seamless drive-through!)
+  for (const tx of [-7.6, 7.6]) {
+    const booth = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.9, 2.7, 2.4)), mats.plasterCool);
+    booth.position.set(tx, 1.35, 58);
+    booth.castShadow = true;
+    group.add(booth);
+    const roof = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.5, 0.25, 3.0)), archMat);
+    roof.position.set(tx, 2.8, 58);
+    group.add(roof);
+  }
+  const tollCanopyC = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(17.8, 0.45, 3.6)), archMat);
+  tollCanopyC.position.set(0, 4.9, 58);
+  group.add(tollCanopyC);
+  for (const kz of [34, 48, 64, 74]) {
+    const chev = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(1.6, 0.9)), gtAmberMatC);
+    chev.rotation.x = -Math.PI * 0.5;
+    chev.position.set(2.6, 0.036, kz);
+    group.add(chev);
+    const post = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.45, 1.1, 0.25)), archMat);
+    post.position.set(-6.9, 0.55, kz);
+    group.add(post);
+  }
+
+  // East Outer Cricket Ground / Sports Stadium Pitch (55, 32)
+  const cricketLawn = new THREE.Mesh(
+    trackGeo(new THREE.PlaneGeometry(24, 24)),
+    mats.grassField,
+  );
+  cricketLawn.rotation.x = -Math.PI * 0.5;
+  cricketLawn.position.set(54, 0.025, 32);
+  group.add(cricketLawn);
+  const boundaryRing = new THREE.Mesh(
+    trackGeo(new THREE.RingGeometry(10.2, 10.6, 36)),
+    trackMat(new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide })),
+  );
+  boundaryRing.rotation.x = -Math.PI * 0.5;
+  boundaryRing.position.set(54, 0.04, 32);
+  group.add(boundaryRing);
+  const pitchStrip = new THREE.Mesh(
+    trackGeo(new THREE.PlaneGeometry(2.4, 10.5)),
+    trackMat(new THREE.MeshStandardMaterial({ color: 0xc2ab82, roughness: 0.96 })),
+  );
+  pitchStrip.rotation.x = -Math.PI * 0.5;
+  pitchStrip.position.set(54, 0.045, 32);
+  group.add(pitchStrip);
+
+  // West Outer Industrial Warehouse Backdrop (pushed clear of Auto District & Logistics Depot!)
+  for (const wz of [-34, 32]) {
+    const wh = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(11, 7.2, 13)), mats.concreteDark);
+    wh.position.set(-84, 3.6, wz);
+    wh.castShadow = true;
+    group.add(wh);
+  }
+  const skylineSpecs = [
+    { x: -56, z: -90, w: 14, d: 12, h: 26, m: mats.plasterCool },
+    { x: -18, z: -92, w: 14, d: 12, h: 30, m: mats.plasterWarm },
+    { x: 18, z: -92, w: 14, d: 12, h: 24, m: mats.brickRed },
+    { x: 56, z: -90, w: 14, d: 12, h: 28, m: mats.plasterSlate },
+    { x: 86, z: -30, w: 11, d: 14, h: 30, m: mats.plasterCool },
+    { x: 86, z: 6, w: 11, d: 14, h: 20, m: mats.plasterWarm },
+    { x: -86, z: -12, w: 11, d: 14, h: 22, m: mats.plasterSlate },
+  ];
+  for (const st of skylineSpecs) {
+    const tower = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(st.w, st.h, st.d)), st.m);
+    tower.position.set(st.x, st.h * 0.5, st.z);
+    group.add(tower);
+  }
+
+  // --- 3. Helper: Multi-Story Pakistani Commercial Plaza ---
+  const buildCommercialPlaza = ({
+    x,
+    z,
+    w,
+    d,
+    floors,
+    rotY,
+    facadeMat,
+    accentMat,
+    signTitle,
+    signUrdu,
+    signSub,
+    signBg,
+  }: {
+    x: number;
+    z: number;
+    w: number;
+    d: number;
+    floors: number;
+    rotY: number;
+    facadeMat: THREE.Material;
+    accentMat: THREE.Material;
+    signTitle: string;
+    signUrdu: string;
+    signSub: string;
+    signBg: string;
+  }) => {
+    const b = new THREE.Group();
+    b.position.set(x, 0.18, z);
+    b.rotation.y = rotY;
+
+    const floorH = 3.55;
+    const totalH = floors * floorH;
+
+    // Upper stories start above open ground-floor walk-in shop!
+    const upperH = Math.max(0, totalH - 3.2);
+    if (upperH > 0.1) {
+      const core = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w, upperH, d)), facadeMat);
+      core.position.y = 3.2 + upperH * 0.5;
+      core.castShadow = true;
+      core.receiveShadow = true;
+      b.add(core);
+    }
+
+    // OPEN walk-in ground-floor shop interior (floor + back/side walls + counter + glowing display shelf!)
+    const gFloor = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w, 0.16, d)), mats.sidewalk);
+    gFloor.position.y = 0.08;
+    gFloor.receiveShadow = true;
+    b.add(gFloor);
+    const gBack = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w, 3.2, 0.32)), facadeMat);
+    gBack.position.set(0, 1.6, -d * 0.5 + 0.16);
+    b.add(gBack);
+    for (const side of [-1, 1]) {
+      const gSide = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.32, 3.2, d)), facadeMat);
+      gSide.position.set(side * (w * 0.5 - 0.16), 1.6, 0);
+      b.add(gSide);
+    }
+    // Modern interior shop counter & glowing menu/product back wall
+    const counterMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.4, metalness: 0.2 }));
+    const counter = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w - 2.6, 0.96, 0.85)), counterMat);
+    counter.position.set(0, 0.56, 0.9);
+    b.add(counter);
+    const cTop = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w - 2.4, 0.08, 0.95)), accentMat);
+    cTop.position.set(0, 1.06, 0.9);
+    b.add(cTop);
+    const backGlowTex = trackTex(createStorefrontTexture(signTitle.length * 29, signBg, signTitle));
+    const backGlowMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        map: backGlowTex,
+        emissiveMap: backGlowTex,
+        emissive: new THREE.Color('#ffe0ad'),
+        emissiveIntensity: 0.32,
+        roughness: 0.3,
+      }),
+    );
+    glowingWindows.push(backGlowMat);
+    const backPanel = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(w - 1.4, 2.5)), backGlowMat);
+    backPanel.position.set(0, 1.75, -d * 0.5 + 0.38);
+    b.add(backPanel);
+
+    // Rooftop parapet
+    const parapet = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w + 0.3, 1.0, d + 0.3)), accentMat);
+    parapet.position.y = totalH + 0.5;
+    parapet.castShadow = true;
+    b.add(parapet);
+
+    // Prominent Urdu/English commercial signboard fascia
+    const signTex = trackTex(
+      createSignboardTexture({
+        title: signTitle,
+        urdu: signUrdu,
+        subtitle: signSub,
+        bgColor: signBg,
+      }),
+    );
+    const signMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        map: signTex,
+        emissiveMap: signTex,
+        emissive: new THREE.Color('#ffffff'),
+        emissiveIntensity: 0.12,
+        roughness: 0.48,
+      }),
+    );
+    glowingWindows.push(signMat);
+    const sign = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w - 0.6, 1.35, 0.18)), signMat);
+    sign.position.set(0, 3.65, d * 0.5 + 0.16);
+    sign.castShadow = true;
+    b.add(sign);
+
+    // Concrete overhang canopy above ground shop
+    const canopy = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w + 0.4, 0.22, 1.35)), accentMat);
+    canopy.position.set(0, 2.95, d * 0.5 + 0.62);
+    canopy.castShadow = true;
+    b.add(canopy);
+
+    // Upper floor windows, glass balconies, chajja louvers & split AC outdoor units
+    const winMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x26323c,
+        emissive: new THREE.Color('#ffcf90'),
+        emissiveIntensity: 0.12,
+        roughness: 0.14,
+        metalness: 0.45,
+      }),
+    );
+    glowingWindows.push(winMat);
+    const acBoxMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xc9c6be, roughness: 0.65 }));
+
+    for (let f = 1; f < floors; f++) {
+      const fy = f * floorH + 1.85;
+      // Floor slab band
+      const slab = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w + 0.3, 0.22, 0.85)), accentMat);
+      slab.position.set(0, f * floorH + 0.15, d * 0.5 + 0.35);
+      slab.castShadow = false;
+      b.add(slab);
+
+      // Balcony glass railing
+      const rail = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w - 1.2, 0.92, 0.06)), mats.glassBalcony);
+      rail.position.set(0, f * floorH + 0.68, d * 0.5 + 0.72);
+      b.add(rail);
+
+      // Upper floor recessed windows
+      const cols = Math.max(2, Math.floor(w / 3.2));
+      const spacing = (w - 2.0) / cols;
+      for (let c = 0; c < cols; c++) {
+        const wx = -((cols - 1) * spacing) * 0.5 + c * spacing;
+        const win = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(1.75, 1.85)), winMat);
+        win.position.set(wx, fy, d * 0.5 + 0.04);
+        b.add(win);
+      }
+
+      // Wall-mounted split AC outdoor unit
+      const ac = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.78, 0.56, 0.34)), acBoxMat);
+      ac.position.set(w * 0.36, fy - 0.55, d * 0.5 + 0.22);
+      ac.castShadow = false;
+      b.add(ac);
+    }
+
+    // Rooftop water tank
+    const tank = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.65, 0.65, 1.2, 12)), mats.waterTankBlue);
+    tank.position.set(-w * 0.26, totalH + 1.6, -d * 0.2);
+    b.add(tank);
+
+    group.add(b);
+    const halfX = Math.abs(Math.cos(rotY)) * (w * 0.5) + Math.abs(Math.sin(rotY)) * (d * 0.5);
+    const halfZ = Math.abs(Math.sin(rotY)) * (w * 0.5) + Math.abs(Math.cos(rotY)) * (d * 0.5);
+    colliders.push({
+      minX: x - halfX - 0.4,
+      maxX: x + halfX + 0.4,
+      minZ: z - halfZ - 0.4,
+      maxZ: z + halfZ + 0.4,
+    });
+  };
+
+  // --- West Side Commercial & Residential Strip (shops spread across ALL avenues!) ---
+  const westPlazas = [
+    { z: 12, w: 12, d: 11, floors: 4, mat: mats.plasterWarm, acc: mats.concreteDark, title: 'COMMERCIAL ARCADE', urdu: 'کمرشل آرکیڈ', sub: 'CORPORATE SUITES · OFFICES', bg: '#4a4e57' },
+    { z: -2, w: 13, d: 11, floors: 4, mat: mats.plasterCool, acc: mats.plasterSlate, title: 'LAHORE ELECTRONICS', urdu: 'لاہور الیکٹرانکس', sub: 'LED TV · APPLIANCES · MOBILES', bg: '#1e4268' },
+    { z: -17, w: 12, d: 11, floors: 4, mat: mats.brickLight, acc: mats.plasterWarm, title: 'CRESCENT SUITES', urdu: 'کریسنٹ سوئٹس', sub: 'RESIDENTIAL · PARKING', bg: '#3e4d5e' },
+    { z: -32, w: 14, d: 12, floors: 5, mat: mats.plasterMint, acc: mats.concreteDark, title: 'GULBERG HEIGHTS', urdu: 'گلبرگ ہائٹس', sub: 'APARTMENTS · ROOFTOP', bg: '#26424a' },
+    { z: -48, w: 13, d: 11, floors: 5, mat: mats.plasterCool, acc: mats.concrete, title: 'INDUS RESIDENCY', urdu: 'انڈس ریزیڈنسی', sub: 'MODERN APARTMENTS · PARKING', bg: '#2c3d52' },
+  ];
+  for (const p of westPlazas) {
+    buildCommercialPlaza({
+      x: -20.5,
+      z: p.z,
+      w: p.w,
+      d: p.d,
+      floors: p.floors,
+      rotY: Math.PI * 0.5,
+      facadeMat: p.mat,
+      accentMat: p.acc,
+      signTitle: p.title,
+      signUrdu: p.urdu,
+      signSub: p.sub,
+      signBg: p.bg,
+    });
+  }
+
+  // --- East Side Commercial & Landmark Strip (facing -X -> rotY = -Math.PI/2) ---
+  const eastPlazas = [
+    { z: 12, w: 13, d: 11, floors: 3, mat: mats.plasterOchre, acc: mats.plasterWarm, title: 'BISMILLAH BIRYANI', urdu: 'بسم اللہ بریانی اینڈ کڑاہی', sub: 'DESI FOOD · BBQ · DINE-IN', bg: '#7d4422' },
+    { z: -3, w: 12, d: 11, floors: 4, mat: mats.plasterCool, acc: mats.concreteDark, title: 'INDUS BANK', urdu: 'انڈس بینک لمیٹڈ', sub: 'BRANCH · 24/7 ATM', bg: '#1c3b5e' },
+    { z: -18, w: 13, d: 11, floors: 4, mat: mats.plasterWarm, acc: mats.concrete, title: 'METRO CORPORATE', urdu: 'میٹرو کارپوریٹ', sub: 'BUSINESS OFFICES · TECH', bg: '#3f454f' },
+    { z: -34, w: 14, d: 12, floors: 5, mat: mats.plasterSlate, acc: mats.concreteDark, title: 'CITY TOWER PLAZA', urdu: 'سٹی ٹاور پلازہ', sub: 'OFFICES · JOBS · RETAIL', bg: '#2a3038' },
+    { z: -50, w: 13, d: 11, floors: 4, mat: mats.brickRed, acc: mats.plasterWarm, title: 'GRAND CENTRAL HOTEL', urdu: 'گرینڈ سینٹرل ہوٹل', sub: 'LANDMARK · DOWNTOWN', bg: '#5a2d28' },
+  ];
+  for (const p of eastPlazas) {
+    buildCommercialPlaza({
+      x: 20.5,
+      z: p.z,
+      w: p.w,
+      d: p.d,
+      floors: p.floors,
+      rotY: -Math.PI * 0.5,
+      facadeMat: p.mat,
+      accentMat: p.acc,
+      signTitle: p.title,
+      signUrdu: p.urdu,
+      signSub: p.sub,
+      signBg: p.bg,
+    });
+  }
+
+  // Distant residential apartment skyline backdrop closing the horizon
+  const skyTowers = [
+    { x: -16, z: -84, w: 16, d: 12, h: 24, mat: mats.plasterCool },
+    { x: 18, z: -88, w: 18, d: 12, h: 28, mat: mats.plasterWarm },
+    { x: 0, z: -102, w: 22, d: 12, h: 22, mat: mats.plasterSlate },
+  ];
+  for (const t of skyTowers) {
+    const tower = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(t.w, t.h, t.d)), t.mat);
+    tower.position.set(t.x, t.h * 0.5, t.z);
+    group.add(tower);
+  }
+
+  // --- 4. Overhead Green Pakistani Highway Sign Gantry ---
+  const gantry = new THREE.Group();
+  gantry.position.set(0, 0, -24);
+  for (const sx of [-9.4, 9.4]) {
+    const leg = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.18, 0.22, 7.6, 10)), mats.steelPole);
+    leg.position.set(sx, 3.8, 0);
+    leg.castShadow = true;
+    gantry.add(leg);
+  }
+  const truss = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(19.2, 0.36, 0.36)), mats.steelPole);
+  truss.position.set(0, 7.25, 0);
+  gantry.add(truss);
+
+  const gTex = trackTex(createHighwaySignTexture());
+  const gMat = trackMat(new THREE.MeshStandardMaterial({ map: gTex, roughness: 0.45 }));
+  const board = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(9.6, 2.25, 0.16)), gMat);
+  board.position.set(0, 6.75, 0.26);
+  board.castShadow = true;
+  gantry.add(board);
+  group.add(gantry);
+
+  // --- 5. Boulevard Street Lamps, Traffic Signal & Median Trees ---
+  for (let z = 14; z >= -54; z -= 17) {
+    const lamp = buildStreetLamp(mats, true);
+    lamp.position.set(0, 0.2, z);
+    group.add(lamp);
+
+    if (z % 2 !== 0) {
+      const palm = buildDatePalm(mats, 800 + Math.abs(z) * 13, 6.8);
+      palm.position.set(0, 0.2, z + 8.5);
+      group.add(palm);
+    } else {
+      const ficus = buildBroadleafTree(mats, 900 + Math.abs(z) * 17, 0.72, 0.72);
+      ficus.position.set(0, 0.2, z + 8.5);
+      group.add(ficus);
+    }
+  }
+
+  // Traffic signal at zebra crossing
+  const signal = buildTrafficSignal(mats);
+  signal.position.set(-8.6, 0.18, -2.5);
+  group.add(signal);
+
+  // --- 6. Parked Modern Cars, CNG Auto-Rickshaws & Motorcycle ---
+  const parkedCars: Array<{
+    x: number;
+    z: number;
+    rotY: number;
+    color: number;
+    variant: 'sedan' | 'suv' | 'hatch';
+  }> = [
+    { x: -5.6, z: 2.2, rotY: Math.PI, color: 0xdeddd8, variant: 'sedan' }, // Pearl White
+    { x: -5.6, z: -13.5, rotY: Math.PI, color: 0x3b4048, variant: 'suv' }, // Graphite SUV
+    { x: -5.6, z: -28.0, rotY: Math.PI, color: 0x8e959c, variant: 'hatch' }, // Metallic Silver
+    { x: 5.6, z: 4.5, rotY: 0, color: 0x22384f, variant: 'sedan' }, // Deep Navy
+    { x: 5.6, z: -14.8, rotY: 0, color: 0x6b2528, variant: 'sedan' }, // Burgundy
+    { x: 5.6, z: -32.0, rotY: 0, color: 0xc8c7c1, variant: 'suv' }, // Silver SUV
+  ];
+  let drivableCar: THREE.Group | null = null;
+  parkedCars.forEach((c, idx) => {
+    const car = buildCar(mats, c.color, c.variant);
+    car.position.set(c.x, 0, c.z);
+    car.rotation.y = c.rotY;
+    group.add(car);
+    if (idx === 0) {
+      drivableCar = car;
+    } else {
+      colliders.push({ minX: c.x - 1.2, maxX: c.x + 1.2, minZ: c.z - 2.6, maxZ: c.z + 2.6 });
+    }
+  });
+
+  // Green & Yellow Pakistani CNG Auto-Rickshaws
+  const r1 = buildAutoRickshaw(mats);
+  r1.position.set(5.4, 0, -5.8);
+  r1.rotation.y = 0.08;
+  group.add(r1);
+  const r2 = buildAutoRickshaw(mats);
+  r2.position.set(-5.4, 0, -21.2);
+  r2.rotation.y = Math.PI - 0.1;
+  group.add(r2);
+
+  // Parked commuter motorcycle near bakery
+  const bike = buildMotorcycle(mats, 0x1d4d82);
+  bike.position.set(-9.1, 0.18, 8.2);
+  bike.rotation.y = -0.65;
+  group.add(bike);
+
+  // --- 7. Animated City Pedestrians Strolling Both Sidewalks ---
+  const pedPresets = [
+    // Central Boulevard West Sidewalk (x = -10.4..-11.6, strictly clear of planters at -13.2 & road at -7.8!)
+    { x: -10.6, baseZ: -1, range: 10, speed: 1.15, dir: -1, kameez: '#4c5f72', shalwar: '#405060', casual: false, beard: true },
+    { x: -11.4, baseZ: -10, range: 8, speed: 1.08, dir: 1, kameez: '#b8a994', shalwar: '#a69884', casual: false, beard: false },
+    { x: -10.8, baseZ: -28, range: 8, speed: 1.2, dir: -1, kameez: '#3b4a42', shalwar: '#282c32', casual: true, beard: false },
+    { x: -11.2, baseZ: 8, range: 3.5, speed: 1.02, dir: -1, kameez: '#46525c', shalwar: '#3b454d', casual: false, beard: true },
+    // Central Boulevard East Sidewalk (x = +10.4..+11.6)
+    { x: 10.6, baseZ: 1, range: 9, speed: 1.12, dir: -1, kameez: '#d4cfc2', shalwar: '#c7c1b4', casual: false, beard: true },
+    { x: 11.4, baseZ: -9, range: 8, speed: 1.18, dir: 1, kameez: '#6e5c52', shalwar: '#36393f', casual: true, beard: false },
+    { x: 10.8, baseZ: -28, range: 8, speed: 1.08, dir: -1, kameez: '#556558', shalwar: '#4b594d', casual: false, beard: true },
+    { x: 11.4, baseZ: -38, range: 5.5, speed: 1.14, dir: 1, kameez: '#7d4b44', shalwar: '#2c2f36', casual: true, beard: false },
+    // Daily-life City NPCs neatly positioned at their shops & sidewalks!
+    { x: -17.5, baseZ: 23.2, range: 0, speed: 0, dir: -1, kameez: '#1d6a3e', shalwar: '#175230', casual: false, beard: true }, // City Mandi merchant
+    { x: 41.8, baseZ: -33.0, range: 0, speed: 0, dir: -1, kameez: '#1d5a8a', shalwar: '#17486e', casual: false, beard: false }, // City Dairy seller
+    { x: 25.4, baseZ: 28.0, range: 5.5, speed: 0.92, dir: 1, kameez: '#b8a48b', shalwar: '#998770', casual: false, beard: true }, // Park stroller (east of fountain)
+    { x: 39.8, baseZ: -3.0, range: 9, speed: 1.08, dir: -1, kameez: '#566b7d', shalwar: '#485968', casual: false, beard: false }, // East Residential sidewalk walker
+    // Outer ring, Cricket Ground & Industrial District active NPCs!
+    { x: 48.0, baseZ: 32.0, range: 4.5, speed: 1.25, dir: 1, kameez: '#dcd6c8', shalwar: '#28303b', casual: true, beard: false }, // Cricket player
+    { x: 60.0, baseZ: 32.0, range: 4.5, speed: 1.18, dir: -1, kameez: '#2e6e48', shalwar: '#264d36', casual: true, beard: true }, // Cricket fielder
+    { x: 65.5, baseZ: -8.0, range: 14, speed: 1.12, dir: -1, kameez: '#4b5c6e', shalwar: '#3d4c5c', casual: false, beard: true }, // East outer avenue walker
+    { x: -65.5, baseZ: -12.0, range: 14, speed: 1.15, dir: 1, kameez: '#8f6b47', shalwar: '#3a3430', casual: true, beard: false }, // West industrial worker
+  ];
+  pedPresets.forEach((p, idx) => {
+    const npc = createPakistaniCharacter({
+      textures,
+      outfit: { id: `p${idx}`, label: '', kameez: p.kameez, shalwar: p.shalwar, trim: p.kameez },
+      hasBeard: p.beard,
+      casualTrousers: p.casual,
+      isNpc: true,
+      scale: 0.96 + (idx % 3) * 0.03,
+    });
+    npc.root.position.set(p.x, 0.18, p.baseZ);
+    group.add(npc.root);
+    pedestrians.push({
+      char: npc,
+      x: p.x,
+      baseZ: p.baseZ,
+      range: p.range,
+      speed: p.speed,
+      dir: p.dir,
+      phase: idx * 0.85,
+    });
+  });
+
+  // Sidewalk concrete planters
+  const planterGeo = trackGeo(new THREE.BoxGeometry(1.1, 0.62, 1.1));
+  for (const sx of [-13.2, 13.2]) {
+    for (let z = 14; z >= -36; z -= 16) {
+      const box = new THREE.Mesh(planterGeo, mats.concrete);
+      box.position.set(sx, 0.49, z);
+      box.castShadow = true;
+      box.receiveShadow = true;
+      group.add(box);
+      const bush = new THREE.Mesh(
+        trackGeo(new THREE.IcosahedronGeometry(0.46, 1)),
+        trackMat(new THREE.MeshStandardMaterial({ color: 0x3f5e34, roughness: 0.92 })),
+      );
+      bush.position.set(sx, 0.96, z);
+      bush.scale.set(1.1, 0.72, 1.1);
+      bush.castShadow = true;
+      group.add(bush);
+    }
+  }
+
+  const vehicles: DrivableVehicle[] = [
+    ...(drivableCar
+      ? [
+          {
+            id: 'c_car',
+            name: 'Pearl White Sedan',
+            type: 'car' as const,
+            mesh: drivableCar,
+            x: (drivableCar as THREE.Group).position.x,
+            z: (drivableCar as THREE.Group).position.z,
+            yaw: (drivableCar as THREE.Group).rotation.y,
+            speed: 0,
+            maxSpeed: 17.5,
+            accel: 12.2,
+            turnRate: 2.0,
+            fuel: 88,
+            heavyHorn: false,
+            cameraDist: 6.8,
+            cameraHeight: 2.05,
+            // Pakistani right-hand drive seat (when car faces +Z, right side is -X)
+            seatOffset: { x: -0.34, y: 0.42, z: -0.08 },
+          },
+        ]
+      : []),
+    {
+      id: 'c_rickshaw',
+      name: 'CNG Auto-Rickshaw',
+      type: 'rickshaw',
+      mesh: r1,
+      x: r1.position.x,
+      z: r1.position.z,
+      yaw: r1.rotation.y,
+      speed: 0,
+      maxSpeed: 12.2,
+      accel: 9.2,
+      turnRate: 2.45,
+      fuel: 74,
+      heavyHorn: false,
+      cameraDist: 5.8,
+      cameraHeight: 1.95,
+      seatOffset: { x: 0, y: 0.68, z: 0.2 },
+    },
+    {
+      id: 'c_bike',
+      name: 'Blue 70cc Bike',
+      type: 'bike',
+      mesh: bike,
+      x: bike.position.x,
+      z: bike.position.z,
+      yaw: bike.rotation.y,
+      speed: 0,
+      maxSpeed: 13.8,
+      accel: 11.2,
+      turnRate: 2.35,
+      fuel: 90,
+      heavyHorn: false,
+      cameraDist: 5.0,
+      cameraHeight: 1.65,
+      seatOffset: { x: 0, y: 0.72, z: -0.28 },
+    },
+  ];
+
+  // --- EAST RESIDENTIAL DISTRICT: 3 Buyable & Upgradeable City Homes ---
+  const addCityProperty = (
+    x: number,
+    z: number,
+    w: number,
+    d: number,
+    h: number,
+    facadeMat: THREE.Material,
+    title: string,
+    urdu: string,
+    bgColor: string,
+  ) => {
+    const pGroup = new THREE.Group();
+    pGroup.position.set(x, 0.02, z);
+    const body = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w, h, d)), facadeMat);
+    body.position.y = h * 0.5;
+    body.castShadow = true;
+    body.receiveShadow = true;
+    pGroup.add(body);
+    const roof = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w + 0.4, 0.5, d + 0.4)), mats.concreteDark);
+    roof.position.y = h + 0.25;
+    pGroup.add(roof);
+    const sTex = trackTex(createSignboardTexture({ title, urdu, subtitle: 'BUY / UPGRADE PROPERTY', bgColor }));
+    const sign = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(4.8, 1.05, 0.16)),
+      trackMat(new THREE.MeshStandardMaterial({ map: sTex, roughness: 0.48 })),
+    );
+    sign.position.set(-w * 0.5 - 0.12, 2.8, 0);
+    sign.rotation.y = -Math.PI * 0.5;
+    pGroup.add(sign);
+    group.add(pGroup);
+    colliders.push({ minX: x - w * 0.5 - 0.3, maxX: x + w * 0.5 + 0.3, minZ: z - d * 0.5 - 0.3, maxZ: z + d * 0.5 + 0.3 });
+  };
+  addCityProperty(48, 12, 11, 10, 10.5, mats.plasterCool, 'GULBERG APARTMENT', 'گلبرگ اپارٹمنٹ', '#1f4968');
+  addCityProperty(48, -18, 12, 11, 7.2, mats.plasterWarm, 'MODEL TOWN HOUSE', 'ماڈل ٹاؤن ہاؤس', '#5f432c');
+  addCityProperty(48, -48, 14, 12, 8.6, mats.plasterSlate, 'DHA LUXURY VILLA', 'ڈی ایچ اے ولا', '#1e4238');
+
+  // --- WEST AUTO & INDUSTRIAL DISTRICT: OPEN WALK-IN Khan Autos Showroom & Repair Garage ---
+  // 1) OPEN WALK-IN KHAN AUTOS SHOWROOM (-48, -18, facing +X toward avenue x = -36!)
+  {
+    const sx = -48;
+    const sz = -18;
+    const show = new THREE.Group();
+    show.position.set(sx, 0.04, sz);
+    // Polished showroom tile floor + outer display forecourt apron
+    const sFloor = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(10.5, 0.14, 13.5)),
+      trackMat(new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.22, metalness: 0.18 })),
+    );
+    sFloor.position.set(-1.2, 0.07, 0);
+    sFloor.receiveShadow = true;
+    show.add(sFloor);
+    const apron = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(6.8, 0.08, 15.0)),
+      trackMat(new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.78 })),
+    );
+    apron.position.set(7.2, 0.04, 0);
+    apron.receiveShadow = true;
+    show.add(apron);
+    // Back & Side walls ONLY — completely OPEN walk-in front facing +X!
+    const sBack = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.42, 4.6, 13.5)), mats.plasterCool);
+    sBack.position.set(-6.3, 2.3, 0);
+    sBack.castShadow = true;
+    show.add(sBack);
+    for (const side of [-1, 1]) {
+      const sSide = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(10.5, 4.6, 0.42)), mats.plasterCool);
+      sSide.position.set(-1.2, 2.3, side * 6.55);
+      sSide.castShadow = true;
+      show.add(sSide);
+    }
+    // Open Roof Canopy + Slim Chrome Front Pillars (wide open walkthrough!)
+    const sRoof = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(11.4, 0.42, 14.0)),
+      trackMat(new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.42, metalness: 0.25 })),
+    );
+    sRoof.position.set(-0.9, 4.75, 0);
+    sRoof.castShadow = true;
+    show.add(sRoof);
+    for (const pz of [-6.3, 6.3]) {
+      const col = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.18, 0.2, 4.6, 12)), mats.chrome);
+      col.position.set(4.1, 2.3, pz);
+      show.add(col);
+    }
+    // Reception Manager Desk inside showroom
+    const rDesk = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(1.1, 0.95, 3.0)),
+      trackMat(new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.35, metalness: 0.3 })),
+    );
+    rDesk.position.set(-4.0, 0.62, -3.5);
+    show.add(rDesk);
+    const rTop = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(1.2, 0.08, 3.1)),
+      trackMat(new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.25 })),
+    );
+    rTop.position.set(-4.0, 1.12, -3.5);
+    show.add(rTop);
+    // Raised Turntable Spotlight Display Car INSIDE Showroom!
+    const disc = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(2.8, 3.0, 0.16, 24)),
+      trackMat(new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.25, metalness: 0.4 })),
+    );
+    disc.position.set(-1.1, 0.22, 1.8);
+    show.add(disc);
+    const insideCar = buildCar(mats, 0xdc2626, 'sedan');
+    insideCar.position.set(-1.1, 0.3, 1.8);
+    insideCar.rotation.y = Math.PI * 0.38;
+    show.add(insideCar);
+    // 3 GLEAMING CARS PARKED OUTSIDE in front of Showroom forecourt!
+    const outsideShowCars: Array<{ x: number; z: number; color: number; variant: 'sedan' | 'suv' | 'hatch' }> = [
+      { x: 6.4, z: -4.6, color: 0xf8fafc, variant: 'suv' },
+      { x: 6.4, z: 0.0, color: 0x1d4ed8, variant: 'sedan' },
+      { x: 6.4, z: 4.6, color: 0x0f172a, variant: 'hatch' },
+    ];
+    outsideShowCars.forEach((oc) => {
+      const car = buildCar(mats, oc.color, oc.variant);
+      car.position.set(oc.x, 0.08, oc.z);
+      car.rotation.y = Math.PI * 0.5;
+      show.add(car);
+    });
+    // Prominent Glowing Overhead Fascia Signboard
+    const shTex = trackTex(createSignboardTexture({
+      title: 'KHAN AUTOS SHOWROOM',
+      urdu: 'خان آٹوز اوپن شوروم',
+      subtitle: 'BUY & SELL CARS · MANAGER $50/HR',
+      bgColor: '#1e3a8a',
+    }));
+    const shSign = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.22, 1.65, 11.4)),
+      trackMat(new THREE.MeshStandardMaterial({ map: shTex, roughness: 0.4 })),
+    );
+    shSign.position.set(4.9, 5.4, 0);
+    show.add(shSign);
+    // Showroom back wall interior poster
+    const backSign = new THREE.Mesh(
+      trackGeo(new THREE.PlaneGeometry(8.5, 1.9)),
+      trackMat(new THREE.MeshStandardMaterial({ map: shTex, roughness: 0.42 })),
+    );
+    backSign.position.set(-6.05, 3.0, 0);
+    backSign.rotation.y = Math.PI * 0.5;
+    show.add(backSign);
+    group.add(show);
+    // Colliders strictly on BACK & SIDE walls so player walks straight INSIDE showroom!
+    colliders.push({ minX: sx - 6.6, maxX: sx - 5.9, minZ: sz - 6.8, maxZ: sz + 6.8 });
+    colliders.push({ minX: sx - 6.6, maxX: sx + 4.1, minZ: sz - 6.8, maxZ: sz - 6.2 });
+    colliders.push({ minX: sx - 6.6, maxX: sx + 4.1, minZ: sz + 6.2, maxZ: sz + 6.8 });
+    // Standing Showroom MANAGER NPC inside behind desk ($50/hr real-life time!)
+    const mgrNpc = createPakistaniCharacter({
+      textures,
+      outfit: { id: 'sr_mgr', label: '', kameez: '#1e3a8a', shalwar: '#1e293b', trim: '#0f172a' },
+      hasBeard: true,
+      casualTrousers: true,
+      isNpc: true,
+      scale: 0.98,
+    });
+    mgrNpc.root.position.set(sx - 5.0, 0.18, sz - 3.5);
+    mgrNpc.root.rotation.y = Math.PI * 0.5;
+    group.add(mgrNpc.root);
+    pedestrians.push({ char: mgrNpc, x: sx - 5.0, baseZ: sz - 3.5, range: 0, speed: 0, dir: 1, phase: 0.4 });
+  }
+
+  // 2) OPEN WALK-IN USTAD CAR REPAIR GARAGE (-48, -34, facing +X!)
+  {
+    const gx = -48;
+    const gz = -34;
+    const gar = new THREE.Group();
+    gar.position.set(gx, 0.04, gz);
+    // Concrete service floor + yellow/black hazard apron
+    const gFloor = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(11.0, 0.14, 12.2)),
+      mats.concrete,
+    );
+    gFloor.position.set(-1.0, 0.07, 0);
+    gFloor.receiveShadow = true;
+    gar.add(gFloor);
+    const hazard = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(1.1, 0.16, 12.2)),
+      trackMat(new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.72 })),
+    );
+    hazard.position.set(4.6, 0.08, 0);
+    gar.add(hazard);
+    // Back & Side walls ONLY — wide open drive-in bay!
+    const gBack = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.42, 4.4, 12.2)), mats.plasterSlate);
+    gBack.position.set(-6.3, 2.2, 0);
+    gBack.castShadow = true;
+    gar.add(gBack);
+    for (const side of [-1, 1]) {
+      const gSide = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(11.0, 4.4, 0.42)), mats.plasterSlate);
+      gSide.position.set(-1.0, 2.2, side * 5.9);
+      gSide.castShadow = true;
+      gar.add(gSide);
+    }
+    const gRoof = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(11.8, 0.42, 12.8)),
+      trackMat(new THREE.MeshStandardMaterial({ color: 0x7c2d12, roughness: 0.58 })),
+    );
+    gRoof.position.set(-0.7, 4.55, 0);
+    gRoof.castShadow = true;
+    gar.add(gRoof);
+    for (const pz of [-5.6, 5.6]) {
+      const col = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.18, 0.22, 4.4, 10)), mats.steelPole);
+      col.position.set(4.3, 2.2, pz);
+      gar.add(col);
+    }
+    // Hydraulic Car Lift Rails + Car INSIDE bay being repaired!
+    const liftMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.4, metalness: 0.55 }));
+    for (const lz of [-3.1, -0.7]) {
+      const post = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.28, 3.2, 0.28)), liftMat);
+      post.position.set(-1.2, 1.6, lz);
+      gar.add(post);
+      const rail = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.4, 0.14, 0.45)), mats.metalDark);
+      rail.position.set(-1.2, 0.24, lz);
+      gar.add(rail);
+    }
+    const bayCar = buildCar(mats, 0x64748b, 'hatch');
+    bayCar.position.set(-1.2, 0.3, -1.9);
+    bayCar.rotation.y = Math.PI * 0.5;
+    gar.add(bayCar);
+    // Oil Drums + Red Tool Cabinet inside Garage!
+    const toolCab = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.9, 1.25, 2.2)),
+      trackMat(new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.45, metalness: 0.45 })),
+    );
+    toolCab.position.set(-5.4, 0.72, 3.2);
+    gar.add(toolCab);
+    for (let d = 0; d < 2; d++) {
+      const drum = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(0.32, 0.32, 0.92, 12)),
+        trackMat(new THREE.MeshStandardMaterial({ color: d === 0 ? 0x2563eb : 0x16a34a, roughness: 0.42, metalness: 0.35 })),
+      );
+      drum.position.set(-5.2, 0.56, -4.4 + d * 0.85);
+      gar.add(drum);
+    }
+    // Signboard
+    const garTex = trackTex(createSignboardTexture({
+      title: 'USTAD AUTO GARAGE',
+      urdu: 'استاد اوپن آٹو گیراج',
+      subtitle: 'REPAIR USED CARS · MECHANIC $50/HR',
+      bgColor: '#7c2d12',
+    }));
+    const garSign = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.22, 1.55, 10.6)),
+      trackMat(new THREE.MeshStandardMaterial({ map: garTex, roughness: 0.45 })),
+    );
+    garSign.position.set(5.2, 5.2, 0);
+    gar.add(garSign);
+    group.add(gar);
+    // Colliders strictly on BACK & SIDE walls so player walks straight INSIDE garage!
+    colliders.push({ minX: gx - 6.6, maxX: gx - 5.9, minZ: gz - 6.2, maxZ: gz + 6.2 });
+    colliders.push({ minX: gx - 6.6, maxX: gx + 4.3, minZ: gz - 6.2, maxZ: gz - 5.6 });
+    colliders.push({ minX: gx - 6.6, maxX: gx + 4.3, minZ: gz + 5.6, maxZ: gz + 6.2 });
+    // Active Mechanic NPC standing INSIDE working $50/hr real-life time!
+    const mechNpc = createPakistaniCharacter({
+      textures,
+      outfit: { id: 'gar_mech', label: '', kameez: '#c2410c', shalwar: '#1f2937', trim: '#111827' },
+      hasBeard: true,
+      casualTrousers: true,
+      isNpc: true,
+      scale: 0.96,
+    });
+    mechNpc.root.position.set(gx - 2.4, 0.18, gz + 2.4);
+    mechNpc.root.rotation.y = Math.PI * 0.5;
+    group.add(mechNpc.root);
+    pedestrians.push({ char: mechNpc, x: gx - 2.4, baseZ: gz + 2.4, range: 0, speed: 0, dir: 1, phase: 1.2 });
+  }
+
+  // 3) SEPARATE NEW CAR DEALERSHIP LOT (-54, 27, facing +X!)
+  {
+    const nx = -54;
+    const nz = 27;
+    const nLot = new THREE.Group();
+    nLot.position.set(nx, 0.04, nz);
+    const pad = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(16.0, 0.12, 9.2)),
+      trackMat(new THREE.MeshStandardMaterial({ color: 0xdbeafe, roughness: 0.35 })),
+    );
+    pad.position.y = 0.06;
+    pad.receiveShadow = true;
+    nLot.add(pad);
+    const canopy = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(14.5, 0.32, 7.6)),
+      trackMat(new THREE.MeshStandardMaterial({ color: 0x0369a1, roughness: 0.4 })),
+    );
+    canopy.position.set(-0.5, 4.1, 0);
+    nLot.add(canopy);
+    for (const px of [-7.0, 6.2]) {
+      for (const pz of [-3.3, 3.3]) {
+        const col = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.14, 0.16, 4.0, 8)), mats.chrome);
+        col.position.set(px, 2.0, pz);
+        nLot.add(col);
+      }
+    }
+    const newColors: Array<{ x: number; c: number; v: 'sedan' | 'suv' | 'hatch' }> = [
+      { x: -4.4, c: 0xffffff, v: 'suv' },
+      { x: 0.0, c: 0x991b1b, v: 'sedan' },
+      { x: 4.4, c: 0x0f172a, v: 'sedan' },
+    ];
+    newColors.forEach((nc) => {
+      const car = buildCar(mats, nc.c, nc.v);
+      car.position.set(nc.x, 0.12, 0.2);
+      car.rotation.y = Math.PI * 0.5;
+      nLot.add(car);
+    });
+    const nSignTex = trackTex(createSignboardTexture({
+      title: 'NEW CAR DEALERSHIP',
+      urdu: 'نئی گاڑیوں کا ڈیلرشپ',
+      subtitle: 'BUY BRAND NEW CARS → SHOWROOM STOCK',
+      bgColor: '#0c4a6e',
+    }));
+    const nSign = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.2, 1.45, 8.8)),
+      trackMat(new THREE.MeshStandardMaterial({ map: nSignTex, roughness: 0.4 })),
+    );
+    nSign.position.set(6.9, 4.7, 0);
+    nLot.add(nSign);
+    group.add(nLot);
+    const nNpc = createPakistaniCharacter({
+      textures,
+      outfit: { id: 'new_car_npc', label: '', kameez: '#0284c7', shalwar: '#0f172a', trim: '#0c4a6e' },
+      hasBeard: false,
+      casualTrousers: true,
+      isNpc: true,
+      scale: 0.96,
+    });
+    nNpc.root.position.set(nx + 7.2, 0.16, nz - 2.6);
+    nNpc.root.rotation.y = Math.PI * 0.5;
+    group.add(nNpc.root);
+    pedestrians.push({ char: nNpc, x: nx + 7.2, baseZ: nz - 2.6, range: 0, speed: 0, dir: 1, phase: 0.2 });
+  }
+
+  // 4) SEPARATE USED CAR AUCTION YARD (-54, 40, facing +X — buy low, repair & sell 2×!)
+  {
+    const ux = -54;
+    const uz = 40;
+    const uLot = new THREE.Group();
+    uLot.position.set(ux, 0.04, uz);
+    const pad = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(16.0, 0.12, 9.2)),
+      trackMat(new THREE.MeshStandardMaterial({ color: 0xb59c7b, roughness: 0.9 })),
+    );
+    pad.position.y = 0.06;
+    pad.receiveShadow = true;
+    uLot.add(pad);
+    const fenceMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.65 }));
+    const backRail = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, 1.2, 9.2)), fenceMat);
+    backRail.position.set(-7.9, 0.66, 0);
+    uLot.add(backRail);
+    for (const fz of [-4.45, 4.45]) {
+      const sideRail = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(16.0, 0.9, 0.2)), fenceMat);
+      sideRail.position.set(0, 0.52, fz);
+      uLot.add(sideRail);
+    }
+    const usedColors: Array<{ x: number; c: number; v: 'sedan' | 'hatch' }> = [
+      { x: -4.4, c: 0x9ca3af, v: 'hatch' },
+      { x: 0.0, c: 0x6b2528, v: 'sedan' },
+      { x: 4.4, c: 0x475569, v: 'hatch' },
+    ];
+    usedColors.forEach((uc) => {
+      const car = buildCar(mats, uc.c, uc.v);
+      car.position.set(uc.x, 0.12, 0.0);
+      car.rotation.y = Math.PI * 0.5;
+      uLot.add(car);
+    });
+    const uSignTex = trackTex(createSignboardTexture({
+      title: 'USED CAR AUCTION YARD',
+      urdu: 'استعمال شدہ گاڑیوں کی منڈی',
+      subtitle: 'BUY LOW · REPAIR → 2× DOUBLE SALE',
+      bgColor: '#92400e',
+    }));
+    const uSign = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.2, 1.45, 8.8)),
+      trackMat(new THREE.MeshStandardMaterial({ map: uSignTex, roughness: 0.5 })),
+    );
+    uSign.position.set(6.9, 3.8, 0);
+    uLot.add(uSign);
+    for (const pz of [-4.0, 4.0]) {
+      const post = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.12, 0.14, 3.8, 8)), mats.steelPole);
+      post.position.set(6.9, 1.9, pz);
+      uLot.add(post);
+    }
+    group.add(uLot);
+    const uNpc = createPakistaniCharacter({
+      textures,
+      outfit: { id: 'used_car_npc', label: '', kameez: '#b45309', shalwar: '#292524', trim: '#78350f' },
+      hasBeard: true,
+      casualTrousers: false,
+      isNpc: true,
+      scale: 0.96,
+    });
+    uNpc.root.position.set(ux + 7.2, 0.16, uz + 2.4);
+    uNpc.root.rotation.y = Math.PI * 0.5;
+    group.add(uNpc.root);
+    pedestrians.push({ char: uNpc, x: ux + 7.2, baseZ: uz + 2.4, range: 0, speed: 0, dir: 1, phase: 2.1 });
+  }
+  buildCommercialPlaza({
+    x: -48,
+    z: 4,
+    w: 13,
+    d: 10,
+    floors: 3,
+    rotY: Math.PI * 0.5,
+    facadeMat: mats.plasterWarm,
+    accentMat: mats.concrete,
+    signTitle: 'HOME FURNITURE MALL',
+    signUrdu: 'ہوم فرنیچر مال',
+    signSub: 'SOFA · BED · DECOR',
+    signBg: '#4e3b2e',
+  });
+
+  // --- City Green Park & Water Fountain (between Central & East Avenues!) ---
+  const parkLawn = new THREE.Mesh(
+    trackGeo(new THREE.PlaneGeometry(12, 16)),
+    mats.grassField,
+  );
+  parkLawn.rotation.x = -Math.PI * 0.5;
+  parkLawn.position.set(22, 0.04, 28);
+  group.add(parkLawn);
+  const ftnBase = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(2.2, 2.5, 0.65, 16)),
+    mats.concrete,
+  );
+  ftnBase.position.set(22, 0.34, 28);
+  group.add(ftnBase);
+  const ftnWater = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(1.9, 1.9, 0.52, 16)),
+    trackMat(new THREE.MeshStandardMaterial({ color: 0x2c86b5, roughness: 0.12, metalness: 0.35 })),
+  );
+  ftnWater.position.set(22, 0.42, 28);
+  group.add(ftnWater);
+
+  // --- OPEN Walk-In CITY WHOLESALE GHALLA & SABZI MANDI (1.5× High City Rate!) ---
+  const cMandi = new THREE.Group();
+  cMandi.position.set(-22, 0, 29);
+  const cmPad = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(14.0, 0.2, 8.8)), mats.concrete);
+  cmPad.position.y = 0.1;
+  cmPad.receiveShadow = true;
+  cMandi.add(cmPad);
+  const cmRoof = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(14.4, 0.28, 9.2)),
+    trackMat(new THREE.MeshStandardMaterial({ color: 0x165e39, roughness: 0.6 })),
+  );
+  cmRoof.position.y = 4.35;
+  cmRoof.castShadow = true;
+  cMandi.add(cmRoof);
+  for (const px of [-6.2, 0, 6.2]) {
+    for (const pz of [-3.8, 3.8]) {
+      const col = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.32, 4.25, 0.32)), mats.concreteDark);
+      col.position.set(px, 2.12, pz);
+      cMandi.add(col);
+    }
+  }
+  const cCrateColors = [0xc8a448, 0xb8382c, 0x6ea644, 0xdba938, 0x9d7a47, 0xc42d27, 0xa36459, 0x558c38];
+  for (let i = 0; i < 8; i++) {
+    const cr = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.3, 0.72, 1.05)), mats.woodWeathered);
+    cr.position.set(-5.0 + i * 1.42, 0.56, 2.7);
+    cMandi.add(cr);
+    const top = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(1.15, 0.32, 0.92)),
+      trackMat(new THREE.MeshStandardMaterial({ color: cCrateColors[i], roughness: 0.88 })),
+    );
+    top.position.set(-5.0 + i * 1.42, 0.98, 2.7);
+    cMandi.add(top);
+  }
+  // Wholesale burlap sacks & digital scale inside open City Mandi
+  const cSackMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xbda982, roughness: 0.95 }));
+  for (let s = 0; s < 4; s++) {
+    const sack = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.3, 0.35, 0.78, 10)), cSackMat);
+    sack.position.set(-4.8 + s * 0.78, 0.58, -0.5);
+    cMandi.add(sack);
+  }
+  const cScale = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.75, 0.14, 0.75)), mats.metalDark);
+  cScale.position.set(4.5, 0.27, -0.4);
+  cMandi.add(cScale);
+  const cmSignTex = trackTex(createSignboardTexture({
+    title: 'CITY WHOLESALE MANDI',
+    urdu: 'سٹی سبزی و غلہ منڈی (اوپن)',
+    subtitle: 'SELL VILLAGE CROPS · 1.5× HIGH RATE',
+    bgColor: '#134e32',
+  }));
+  const cmSign = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(8.2, 1.32, 0.16)),
+    trackMat(new THREE.MeshStandardMaterial({ map: cmSignTex, roughness: 0.45 })),
+  );
+  cmSign.position.set(0, 5.1, -4.3);
+  cmSign.rotation.y = Math.PI;
+  cMandi.add(cmSign);
+  group.add(cMandi);
+  // Collider ONLY behind crate row so player walks straight INSIDE the open City Mandi!
+  colliders.push({ minX: -28.6, maxX: -15.4, minZ: 31.1, maxZ: 33.2 });
+
+  // --- OPEN Walk-In CITY MILK, EGG & WOOL MARKET (1.5× High City Rate!) ---
+  const cDairyShop = new THREE.Group();
+  cDairyShop.position.set(48, 0, -33);
+  cDairyShop.rotation.y = -Math.PI * 0.5;
+  const cdFloor = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(10.6, 0.18, 7.6)), mats.sidewalk);
+  cdFloor.position.y = 0.09;
+  cdFloor.receiveShadow = true;
+  cDairyShop.add(cdFloor);
+  // 3 Walls only — OPEN front facing local +Z (-X in world)!
+  const cdBack = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(10.6, 4.4, 0.34)), mats.plasterCool);
+  cdBack.position.set(0, 2.2, -3.62);
+  cDairyShop.add(cdBack);
+  for (const sx of [-1, 1]) {
+    const cdSide = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.34, 4.4, 7.6)), mats.plasterCool);
+    cdSide.position.set(sx * 5.12, 2.2, 0);
+    cDairyShop.add(cdSide);
+  }
+  const cdRoof = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(11.0, 0.28, 8.0)), mats.concreteDark);
+  cdRoof.position.set(0, 4.54, 0);
+  cDairyShop.add(cdRoof);
+  const cdAwning = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(10.8, 0.22, 2.4)),
+    trackMat(new THREE.MeshStandardMaterial({ color: 0x0369a1, roughness: 0.5 })),
+  );
+  cdAwning.position.set(0, 3.25, 4.4);
+  cdAwning.rotation.x = 0.18;
+  cDairyShop.add(cdAwning);
+  const cdCounter = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(7.2, 0.96, 0.85)), mats.concreteDark);
+  cdCounter.position.set(0, 0.62, -1.2);
+  cDairyShop.add(cdCounter);
+  const cDrumMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.84, roughness: 0.18 }));
+  for (let i = 0; i < 5; i++) {
+    const drum = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.28, 0.3, 0.88, 12)), cDrumMat);
+    drum.position.set(-3.0 + i * 0.9, 0.62, 2.2);
+    cDairyShop.add(drum);
+  }
+  const cEggBox = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(1.6, 0.5, 0.9)),
+    trackMat(new THREE.MeshStandardMaterial({ color: 0xe6d8b8, roughness: 0.9 })),
+  );
+  cEggBox.position.set(2.3, 1.32, -1.2);
+  cDairyShop.add(cEggBox);
+  const cdSignTex = trackTex(createSignboardTexture({
+    title: 'CITY DAIRY & EGG MARKET',
+    urdu: 'سٹی ڈیری اینڈ ایگ مارکیٹ (اوپن)',
+    subtitle: 'SELL MILK · EGGS · WOOL · 1.5× RATE',
+    bgColor: '#164d7a',
+  }));
+  const cdSign = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(7.6, 1.22, 0.16)),
+    trackMat(new THREE.MeshStandardMaterial({ map: cdSignTex, roughness: 0.45 })),
+  );
+  cdSign.position.set(0, 5.2, 3.85);
+  cDairyShop.add(cdSign);
+  group.add(cDairyShop);
+  // Colliders strictly on BACK & SIDE walls so player walks straight INSIDE!
+  colliders.push({ minX: 51.3, maxX: 52.0, minZ: -38.4, maxZ: -27.6 });
+  colliders.push({ minX: 44.2, maxX: 52.0, minZ: -38.4, maxZ: -37.8 });
+  colliders.push({ minX: 44.2, maxX: 52.0, minZ: -28.2, maxZ: -27.6 });
+
+  // --- OUTER-DISTRICT ACTIVE PLAZAS (Spread shops across ALL 5 Avenues & Ring Highways!) ---
+  // East Outer Avenue (x = 72): Gulberg Garments Fashion Plaza
+  buildCommercialPlaza({
+    x: 60, z: -2, w: 13, d: 10, floors: 3, rotY: Math.PI * 0.5,
+    facadeMat: mats.plasterWarm, accentMat: mats.concrete,
+    signTitle: 'GULBERG GARMENTS', signUrdu: 'گلبرگ گارمنٹس', signSub: 'KURTA · SHALWAR KAMEEZ · OUTFITS', signBg: '#5a3a4a',
+  });
+  // West Outer Industrial Avenue (x = -72): Active Logistics & Cargo Depot (Jobs)
+  buildCommercialPlaza({
+    x: -61, z: -2, w: 13, d: 10, floors: 2, rotY: -Math.PI * 0.5,
+    facadeMat: mats.plasterSlate, accentMat: mats.concreteDark,
+    signTitle: 'LOGISTICS & CARGO DEPOT', signUrdu: 'لاجسٹکس اینڈ کارگو ڈپو', signSub: 'WAREHOUSE · DELIVERY JOBS', signBg: '#364d5e',
+  });
+  // North Outer Highway (z = -74, plazas at z = -62 facing -Z): Cafe, Petrol, Hospital & Pharmacy!
+  buildCommercialPlaza({
+    x: -56, z: -62, w: 13, d: 10, floors: 2, rotY: Math.PI,
+    facadeMat: mats.plasterOchre, accentMat: mats.plasterWarm,
+    signTitle: 'LIBERTY CAFE & PLAZA', signUrdu: 'لبرٹی کیفے اینڈ پلازہ', signSub: 'COFFEE · FAST FOOD · DINE-IN', signBg: '#7a3420',
+  });
+  buildCommercialPlaza({
+    x: -22, z: -62, w: 13, d: 9, floors: 2, rotY: Math.PI,
+    facadeMat: mats.plasterCool, accentMat: mats.concreteDark,
+    signTitle: 'RING PETROL & SERVICE', signUrdu: 'رنگ پیٹرول اینڈ سروس', signSub: 'FUEL · AIR · OIL CHANGE', signBg: '#912924',
+  });
+  buildCommercialPlaza({
+    x: 22, z: -62, w: 14, d: 10, floors: 4, rotY: Math.PI,
+    facadeMat: mats.plasterCool, accentMat: mats.plasterMint,
+    signTitle: 'CITY GENERAL HOSPITAL', signUrdu: 'سٹی جنرل ہسپتال', signSub: '24/7 EMERGENCY · CHECKUP', signBg: '#16634f',
+  });
+  buildCommercialPlaza({
+    x: 56, z: -62, w: 12, d: 9, floors: 3, rotY: Math.PI,
+    facadeMat: mats.brickLight, accentMat: mats.plasterWarm,
+    signTitle: 'SHIFA PHARMACY', signUrdu: 'شفا فارمیسی', signSub: 'MEDICINES · FIRST AID', signBg: '#1d5e42',
+  });
+  // South Outer Highway (z = +50, plazas at z = +60 facing -Z): Bus Terminal, Bakery, Civic Hall & Super Mart!
+  buildCommercialPlaza({
+    x: -54, z: 60, w: 14, d: 10, floors: 2, rotY: Math.PI,
+    facadeMat: mats.plasterCool, accentMat: mats.concreteDark,
+    signTitle: 'DAEWOO BUS TERMINAL', signUrdu: 'ڈائیوو بس ٹرمینل', signSub: 'VILLAGE EXPRESS · TRAVEL', signBg: '#1b4770',
+  });
+  buildCommercialPlaza({
+    x: -22, z: 60, w: 13, d: 10, floors: 3, rotY: Math.PI,
+    facadeMat: mats.plasterWarm, accentMat: mats.concreteDark,
+    signTitle: 'AL-MADINA BAKERY', signUrdu: 'المدینہ بیکری اینڈ سویٹس', signSub: 'FRESH BREAD · CAKES · MITHAI', signBg: '#7b2c25',
+  });
+  buildCommercialPlaza({
+    x: 22, z: 60, w: 14, d: 10, floors: 3, rotY: Math.PI,
+    facadeMat: mats.plasterMint, accentMat: mats.concrete,
+    signTitle: 'CITY CIVIC & SPORTS HALL', signUrdu: 'سٹی سوک اینڈ سپورٹس ہال', signSub: 'CITY JOBS · EVENTS · CLUB', signBg: '#23594a',
+  });
+  buildCommercialPlaza({
+    x: 54, z: 60, w: 14, d: 10, floors: 3, rotY: Math.PI,
+    facadeMat: mats.plasterMint, accentMat: mats.concreteDark,
+    signTitle: 'PUNJAB SUPER MART', signUrdu: 'پنجاب سپر مارٹ', signSub: 'GROCERIES · FRESH PRODUCE', signBg: '#264f45',
+  });
+
+  // --- Modern City Fast Food & Pizza Hub (West Downtown Boulevard, x = -18, z = 12) ---
+  buildCommercialPlaza({
+    x: -18, z: 12, w: 9.5, d: 8.5, floors: 2, rotY: Math.PI * 0.5,
+    facadeMat: mats.plasterWarm, accentMat: trackMat(new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.45 })),
+    signTitle: 'URBAN BURGER & PIZZA', signUrdu: 'برگر · پیزا · فرائز ہب', signSub: 'ZINGER · TIKKA PIZZA · COLD DRINK', signBg: '#991b1b',
+  });
+  // Active Fast Food outdoor table & red umbrella + Logistics delivery crate stack!
+  const ffTable = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.65, 0.65, 0.08, 12)), mats.concrete);
+  ffTable.position.set(-12.2, 0.78, 13.8);
+  group.add(ffTable);
+  const ffLeg = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.06, 0.06, 0.75, 8)), mats.steelPole);
+  ffLeg.position.set(-12.2, 0.4, 13.8);
+  group.add(ffLeg);
+  for (let cb = 0; cb < 4; cb++) {
+    const crate = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.75, 0.55, 0.65)),
+      trackMat(new THREE.MeshStandardMaterial({ color: cb % 2 === 0 ? 0xd97706 : 0xb45309, roughness: 0.8 })),
+    );
+    crate.position.set(-66.0 + (cb % 2) * 0.9, 0.3 + Math.floor(cb / 2) * 0.55, -0.5);
+    group.add(crate);
+  }
+  // City Tower desk prop & Civic display boxes
+  const desk = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.6, 0.78, 0.8)), mats.woodDark);
+  desk.position.set(14.5, 0.48, -32.2);
+  group.add(desk);
+
+  // Standing Fast Food Chef, Showroom Sales Boss, Workshop Ustad, Logistics Dispatcher, Terminal Foreman & Mall Clerk!
+  const extraCityJobNpcs: Array<{ x: number; z: number; yaw: number; color: string; casual?: boolean }> = [
+    { x: -15.4, z: 12, yaw: Math.PI * 0.5, color: '#dc2626', casual: true }, // Burger & Pizza Chef
+    { x: -32.8, z: -15, yaw: Math.PI * 0.5, color: '#1e3a8a', casual: true }, // Showroom Sales Agent Boss
+    { x: -33.2, z: -32, yaw: Math.PI * 0.5, color: '#ea580c', casual: true }, // Auto Workshop Helper Boss
+    { x: -67.5, z: -1.4, yaw: Math.PI * 0.5, color: '#d97706', casual: true }, // Delivery Rider Dispatcher
+    { x: -54, z: 54.4, yaw: Math.PI, color: '#1d4ed8', casual: false }, // Terminal Rickshaw Boss
+    { x: 22, z: 54.4, yaw: Math.PI, color: '#0f766e', casual: true }, // Mall Shop Assistant Manager
+  ];
+  extraCityJobNpcs.forEach((cfg, i) => {
+    const ch = createPakistaniCharacter({
+      textures,
+      outfit: { id: `cj_${i}`, label: '', kameez: cfg.color, shalwar: '#1f2937', trim: '#111827' },
+      hasBeard: i % 2 === 0,
+      casualTrousers: cfg.casual ?? true,
+      isNpc: true,
+      scale: 0.96,
+    });
+    ch.root.position.set(cfg.x, 0.16, cfg.z);
+    ch.root.rotation.y = cfg.yaw;
+    group.add(ch.root);
+    pedestrians.push({ char: ch, x: cfg.x, baseZ: cfg.z, range: 0, speed: 0, dir: 1, phase: i * 0.8 });
+  });
+
+  const interactions: InteractionZone[] = [
+    // Central Boulevard (Modern Open Shops + Fast Food + Bank + Tower Job!)
+    { id: 'c_electronics', kind: 'shop', label: 'Lahore Electronics', x: -13.6, z: -2, radius: 4.4, shopType: 'electronics' },
+    { id: 'c_fastfood', kind: 'shop', label: 'Urban Burger & Pizza Hub', x: -13.6, z: 12, radius: 4.6, shopType: 'fast_food' },
+    { id: 'c_biryani', kind: 'shop', label: 'Bismillah Biryani & Karahi', x: 13.6, z: 12, radius: 4.4, shopType: 'restaurant' },
+    { id: 'c_bank', kind: 'bank', label: 'Indus Bank', x: 13.6, z: -3, radius: 4.4 },
+    { id: 'c_jobs', kind: 'jobs', jobId: 'office_clerk', label: 'Job: Tower Accounts Clerk', x: 13.6, z: -34, radius: 4.4 },
+    // West Auto, Furniture & Industrial Logistics Districts
+    { id: 'c_furniture', kind: 'shop', label: 'Home Furniture Mall', x: -30, z: 4, radius: 4.6, shopType: 'furniture' },
+    { id: 'c_showroom', kind: 'showroom', label: 'Khan Autos Showroom (Walk-In)', x: -41, z: -18, radius: 7.2 },
+    { id: 'c_showroom_inside', kind: 'showroom', label: 'Showroom Manager ($50/hr)', x: -51, z: -21, radius: 5.2 },
+    { id: 'c_showroom_job', kind: 'jobs', jobId: 'showroom_agent', label: 'Job: Showroom Sales Agent', x: -32, z: -15, radius: 3.6 },
+    { id: 'c_garage', kind: 'garage', label: 'Ustad Car Repair Garage (Open)', x: -41, z: -34, radius: 7.2 },
+    { id: 'c_garage_inside', kind: 'garage', label: 'Garage Mechanic ($50/hr)', x: -50, z: -31.5, radius: 5.2 },
+    { id: 'c_workshop_job', kind: 'jobs', jobId: 'workshop_helper', label: 'Job: Auto Workshop Helper', x: -33, z: -32, radius: 3.8 },
+    { id: 'c_new_cars', kind: 'new_car_market', label: 'New Car Dealership Lot', x: -44, z: 27, radius: 7.2 },
+    { id: 'c_used_cars', kind: 'used_car_market', label: 'Used Car Auction Yard (2× Flip)', x: -44, z: 40, radius: 7.2 },
+    { id: 'c_logistics', kind: 'jobs', jobId: 'delivery_rider', label: 'Job: Food Delivery Rider Hub', x: -67.5, z: -2, radius: 5.0 },
+    // East Residential, Dairy Market & Outer Fashion District
+    { id: 'c_apt', kind: 'property', propertyId: 'c_apt', label: 'Gulberg Apartment', x: 36, z: 12, radius: 5.0 },
+    { id: 'c_house', kind: 'property', propertyId: 'c_house', label: 'Model Town House', x: 36, z: -18, radius: 5.0 },
+    { id: 'c_dairy_shop', kind: 'dairy_shop', label: 'City Milk & Egg Market', x: 39.5, z: -33, radius: 5.0 },
+    { id: 'c_villa', kind: 'property', propertyId: 'c_villa', label: 'DHA Luxury Villa', x: 36, z: -48, radius: 5.2 },
+    { id: 'c_outfit', kind: 'shop', label: 'Gulberg Garments (Outfits)', x: 67.2, z: -2, radius: 4.8, shopType: 'outfit' },
+    // North Outer Ring Highway (Pizza/Coffee, Petrol, Hospital & Pharmacy!)
+    { id: 'c_cafe', kind: 'shop', label: 'Pizza & Coffee Lounge', x: -56, z: -68.5, radius: 5.0, shopType: 'fast_food' },
+    { id: 'c_pump', kind: 'shop', label: 'Ring Petrol & Service', x: -22, z: -68.5, radius: 5.0, shopType: 'pump' },
+    { id: 'c_hospital', kind: 'shop', label: 'City General Hospital', x: 22, z: -68.5, radius: 5.2, shopType: 'pharmacy' },
+    { id: 'c_pharmacy', kind: 'shop', label: 'Shifa Pharmacy', x: 56, z: -68.5, radius: 4.8, shopType: 'pharmacy' },
+    // South Outer Ring Highway (Terminal Job, Bakery, Mall Job & Modern Super Mart!)
+    { id: 'c_terminal', kind: 'jobs', jobId: 'rickshaw_run', label: 'Job: CNG Rickshaw Driver', x: -54, z: 53.5, radius: 5.2 },
+    { id: 'c_bakery', kind: 'shop', label: 'Al-Madina Bakery', x: -22, z: 53.5, radius: 4.8, shopType: 'mart' },
+    { id: 'c_civic', kind: 'jobs', jobId: 'shop_clerk', label: 'Job: Mall Shop Assistant', x: 22, z: 53.5, radius: 5.0 },
+    { id: 'c_mart', kind: 'shop', label: 'Punjab Super Mart (City)', x: 54, z: 53.5, radius: 5.0, shopType: 'mart' },
+    // Mandi & Main Highway Travel
+    { id: 'c_mandi', kind: 'mandi', label: 'City Wholesale Mandi', x: -17, z: 21.5, radius: 5.4 },
+    { id: 'c_travel', kind: 'travel', label: 'GT Road → Village', x: 0, z: 28, radius: 5.5, targetEnv: 'village' },
+  ];
+
+  // --- Live Multi-Avenue City Traffic (N-S Boulevard, Outer Avenues & E-W Cross Streets!) ---
+  const trafficSpecs: Array<{
+    x: number;
+    z: number;
+    axis: 'x' | 'z';
+    dir: 1 | -1;
+    speed: number;
+    min: number;
+    max: number;
+    kind: 'sedan' | 'hatch' | 'rickshaw';
+    color: number;
+  }> = [
+    { x: -2.85, z: -48, axis: 'z', dir: 1, speed: 6.4, min: -74, max: 44, kind: 'sedan', color: 0x3b4d63 },
+    { x: -2.85, z: -12, axis: 'z', dir: 1, speed: 5.2, min: -74, max: 44, kind: 'rickshaw', color: 0x1c6939 },
+    { x: 2.85, z: 18, axis: 'z', dir: -1, speed: 7.0, min: -74, max: 44, kind: 'hatch', color: 0xa63a35 },
+    { x: -34.2, z: -42, axis: 'z', dir: 1, speed: 6.0, min: -66, max: 36, kind: 'hatch', color: 0xc2b8a3 },
+    { x: 34.2, z: 16, axis: 'z', dir: -1, speed: 6.5, min: -66, max: 36, kind: 'sedan', color: 0x22384f },
+    { x: -30, z: 14.0, axis: 'x', dir: 1, speed: 6.2, min: -74, max: 74, kind: 'sedan', color: 0x6b2528 },
+    { x: 30, z: -46.0, axis: 'x', dir: -1, speed: 5.8, min: -74, max: 74, kind: 'rickshaw', color: 0x1c6939 },
+    // Outer GTA Ring Highway Traffic (all with visible seated NPC drivers!)
+    { x: -72, z: -55, axis: 'z', dir: 1, speed: 8.2, min: -74, max: 52, kind: 'sedan', color: 0x2a455e },
+    { x: 72, z: 32, axis: 'z', dir: -1, speed: 7.8, min: -74, max: 52, kind: 'hatch', color: 0xc2b8a3 },
+    { x: -42, z: -74, axis: 'x', dir: 1, speed: 8.5, min: -74, max: 74, kind: 'sedan', color: 0x7a2b2b },
+    { x: 40, z: 50, axis: 'x', dir: -1, speed: 7.2, min: -74, max: 74, kind: 'hatch', color: 0x3b6149 },
+    { x: -20, z: -18, axis: 'x', dir: 1, speed: 6.4, min: -74, max: 74, kind: 'rickshaw', color: 0x1c6939 },
+  ];
+  const driverColors = ['#3c4046', '#566b7d', '#dcd6c8', '#6c2e32', '#5f6b56', '#26384d', '#b8a48b'];
+  trafficSpecs.forEach((ts, idx) => {
+    const mesh = ts.kind === 'rickshaw' ? buildAutoRickshaw(mats) : buildCar(mats, ts.color, ts.kind);
+    mesh.position.set(ts.x, 0, ts.z);
+    if (ts.axis === 'z') mesh.rotation.y = ts.dir > 0 ? 0 : Math.PI;
+    else mesh.rotation.y = ts.dir > 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
+    const pose: 'car' | 'rickshaw' = ts.kind === 'rickshaw' ? 'rickshaw' : 'car';
+    const driver = createPakistaniCharacter({
+      textures,
+      outfit: { id: `cd_${idx}`, label: '', kameez: driverColors[idx % driverColors.length], shalwar: '#30343b', trim: '#25282e' },
+      hasBeard: idx % 2 === 0,
+      casualTrousers: idx % 3 === 1,
+      isNpc: true,
+      scale: 0.94,
+    });
+    if (pose === 'rickshaw') driver.root.position.set(0, 0.68, 0.2);
+    else driver.root.position.set(-0.34, 0.42, -0.08);
+    driver.updatePose(pose, 0.016, idx * 0.7, 0);
+    mesh.add(driver.root);
+    group.add(mesh);
+    movingTraffic.push({ mesh, driver, pose, axis: ts.axis, dir: ts.dir, speed: ts.speed, minZ: ts.min, maxZ: ts.max });
+  });
+
+  // --- Crisp Ground Interaction Rings Outside Every City Business & Home ---
+  const addCitySpotRing = (x: number, z: number, colorHex: number, radius = 1.45, y = 0.21) => {
+    const ring = new THREE.Mesh(
+      trackGeo(new THREE.RingGeometry(radius - 0.14, radius, 24)),
+      trackMat(new THREE.MeshBasicMaterial({ color: colorHex, side: THREE.DoubleSide, transparent: true, opacity: 0.72 })),
+    );
+    ring.rotation.x = -Math.PI * 0.5;
+    ring.position.set(x, y, z);
+    group.add(ring);
+  };
+  // Central Boulevard
+  addCitySpotRing(-13.6, -2, 0x38bdf8); // Lahore Electronics
+  addCitySpotRing(-13.6, 12, 0xef4444, 1.65); // Urban Burger & Pizza Hub
+  addCitySpotRing(13.6, 12, 0xfbbf24); // Biryani
+  addCitySpotRing(13.6, -3, 0x60a5fa); // Indus Bank
+  addCitySpotRing(13.6, -34, 0xf59e0b); // City Tower Jobs
+  // West Auto, Furniture & Industrial Logistics
+  addCitySpotRing(-30, 4, 0xf97316, 1.65, 0.05); // Furniture Mall
+  addCitySpotRing(-41, -18, 0x38bdf8, 2.0, 0.06); // Khan Autos Showroom (Outside cars + walk-in)
+  addCitySpotRing(-51, -21, 0x22c55e, 1.5, 0.14); // Showroom Manager Desk ($50/hr)
+  addCitySpotRing(-41, -34, 0xfb923c, 2.0, 0.06); // Ustad Open Repair Garage
+  addCitySpotRing(-50, -31.5, 0xf59e0b, 1.5, 0.14); // Garage Mechanic ($50/hr)
+  addCitySpotRing(-44, 27, 0x0ea5e9, 2.1, 0.06); // New Car Dealership Lot
+  addCitySpotRing(-44, 40, 0xd97706, 2.1, 0.06); // Used Car Auction Yard
+  addCitySpotRing(-67.5, -2, 0xf59e0b, 1.85, 0.05); // Logistics & Cargo Depot
+  // East Residential, Dairy Market & Outer Fashion District
+  addCitySpotRing(36, 12, 0x34d399, 1.75, 0.05); // Gulberg Apartment
+  addCitySpotRing(36, -18, 0x34d399, 1.75, 0.05); // Model Town House
+  addCitySpotRing(39.5, -33, 0x38bdf8, 1.75, 0.05); // City Milk & Egg Market
+  addCitySpotRing(36, -48, 0x34d399, 1.85, 0.05); // DHA Luxury Villa
+  addCitySpotRing(67.2, -2, 0xa78bfa, 1.85, 0.05); // Gulberg Garments (Outfits)
+  // North Outer Ring Highway (Cafe, Petrol, Hospital & Pharmacy)
+  addCitySpotRing(-56, -68.5, 0xfbbf24, 1.85, 0.05); // Liberty Cafe & Plaza
+  addCitySpotRing(-22, -68.5, 0xf43f5e, 1.85, 0.05); // Ring Petrol & Service
+  addCitySpotRing(22, -68.5, 0x2dd4bf, 1.9, 0.05); // City General Hospital
+  addCitySpotRing(56, -68.5, 0x2dd4bf, 1.85, 0.05); // Shifa Pharmacy
+  // South Outer Ring Highway (Bus Terminal, Bakery, Civic Hall & Super Mart)
+  addCitySpotRing(-54, 53.5, 0xf43f5e, 1.9, 0.05); // Daewoo Bus Terminal
+  addCitySpotRing(-22, 53.5, 0xfbbf24, 1.85, 0.05); // Al-Madina Bakery
+  addCitySpotRing(22, 53.5, 0xf59e0b, 1.85, 0.05); // City Civic & Sports Hall
+  addCitySpotRing(54, 53.5, 0xfbbf24, 1.85, 0.05); // Punjab Super Mart
+  // Mandi & Main Highway Travel
+  addCitySpotRing(-17, 21.5, 0x22c55e, 1.95, 0.05); // City Wholesale Mandi
+  addCitySpotRing(0, 28, 0x34d399, 2.25, 0.05); // GT Road to Village
+
+  // Tool Bench & Tyre Stack neatly tucked inside Ustad Open Garage!
+  const bench = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(1.0, 0.92, 2.0)),
+    trackMat(new THREE.MeshStandardMaterial({ color: 0xb9382c, roughness: 0.65, metalness: 0.35 })),
+  );
+  bench.position.set(-53.2, 0.56, -29.6);
+  group.add(bench);
+  const tyreStackMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x222428, roughness: 0.92 }));
+  for (let i = 0; i < 3; i++) {
+    const tyre = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.28, 0.11, 8, 16)), tyreStackMat);
+    tyre.rotation.x = Math.PI * 0.5;
+    tyre.position.set(-51.8, 0.24 + i * 0.22, -29.0);
+    group.add(tyre);
+  }
+
+  return {
+    group,
+    groundHeightAt,
+    colliders,
+    vehicles,
+    interactions,
+    bounds: { minX: -84, maxX: 84, minZ: -86, maxZ: 76 },
+    spawn: { x: -9.6, z: 12.2, yaw: Math.PI },
+    cameraYaw: -0.22,
+    update: (elapsed, delta, lampGlow) => {
+      mats.lampEmissive.emissiveIntensity = 0.25 + lampGlow * 1.4;
+      for (const wm of glowingWindows) {
+        wm.emissiveIntensity = 0.14 + lampGlow * 0.72;
+      }
+      for (const tc of movingTraffic) {
+        if (tc.axis === 'x') {
+          tc.mesh.position.x += tc.dir * tc.speed * delta;
+          if (tc.dir > 0 && tc.mesh.position.x > tc.maxZ) tc.mesh.position.x = tc.minZ;
+          if (tc.dir < 0 && tc.mesh.position.x < tc.minZ) tc.mesh.position.x = tc.maxZ;
+        } else {
+          tc.mesh.position.z += tc.dir * tc.speed * delta;
+          if (tc.dir > 0 && tc.mesh.position.z > tc.maxZ) tc.mesh.position.z = tc.minZ;
+          if (tc.dir < 0 && tc.mesh.position.z < tc.minZ) tc.mesh.position.z = tc.maxZ;
+        }
+        tc.driver.updatePose(tc.pose, delta, elapsed, 0);
+      }
+      for (const p of pedestrians) {
+        if (p.speed > 0) {
+          p.char.root.position.z += p.dir * p.speed * delta;
+          if (p.char.root.position.z > p.baseZ + p.range) {
+            p.dir = -1;
+          } else if (p.char.root.position.z < p.baseZ - p.range) {
+            p.dir = 1;
+          }
+          p.char.root.rotation.y = p.dir > 0 ? 0 : Math.PI;
+          p.char.updateAnimation(delta, elapsed + p.phase, 0.45, 0);
+        } else {
+          p.char.root.rotation.y = p.x < 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
+          p.char.updateAnimation(delta, elapsed + p.phase, 0, 0);
+        }
+      }
+    },
+    dispose: () => {
+      for (const p of pedestrians) p.char.dispose();
+      for (const tc of movingTraffic) tc.driver.dispose();
+      for (const g of extraGeos) g.dispose();
+      for (const m of extraMats) m.dispose();
+      for (const t of extraTexs) t.dispose();
+    },
+  };
+}

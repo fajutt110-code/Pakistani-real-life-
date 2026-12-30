@@ -1,0 +1,6 @@
+{
+  "name": "Pakistani Real Life Simulator",
+  "description": "A realistic 3D open-world life simulation visual prototype featuring a rural Punjab village, a modern Pakistani city street preview, and an articulated young adult male character in shalwar kameez.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
