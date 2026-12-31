@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { MaterialLibrary } from './materials';
 import { createGlbVehicleGroup } from './modelLoader';
+import { tryUpgradeWorldAsset } from './worldAssetLoader';
 
 export function buildVehicleById(vehicleId: string): THREE.Group {
   return createGlbVehicleGroup(vehicleId);
@@ -139,6 +140,13 @@ export function buildBroadleafTree(
   shade.position.y = 0.03;
   group.add(shade);
 
+  // Auto-upgrade to uploaded GLB tree models from /models/manifest.json when available
+  tryUpgradeWorldAsset(group, 'tree', {
+    targetHeight: 6.2 * heightScale,
+    variantSeed: seed,
+    yawOffset: (seed % 360) * (Math.PI / 180),
+  });
+
   return group;
 }
 
@@ -199,6 +207,13 @@ export function buildDatePalm(mats: MaterialLibrary, seed: number, height = 7.5)
     frond.castShadow = false;
     group.add(frond);
   }
+
+  // Auto-upgrade to uploaded GLB palm tree model from /models/manifest.json when available
+  tryUpgradeWorldAsset(group, 'palm', {
+    targetHeight: height,
+    variantSeed: seed,
+    yawOffset: (seed % 360) * (Math.PI / 180),
+  });
 
   return group;
 }
@@ -535,6 +550,11 @@ export function buildStreetLamp(mats: MaterialLibrary, doubleArm = true): THREE.
     g.add(bulb);
   }
 
+  tryUpgradeWorldAsset(g, 'street_lamp', {
+    targetHeight: 7.4,
+    yawOffset: 0,
+  });
+
   return g;
 }
 
@@ -570,6 +590,11 @@ export function buildTrafficSignal(mats: MaterialLibrary): THREE.Group {
     lens.position.set(2.55, l.y, 0.145);
     g.add(lens);
   }
+  tryUpgradeWorldAsset(g, 'traffic_light', {
+    targetHeight: 5.2,
+    yawOffset: 0,
+  });
+
   return g;
 }
 
@@ -578,7 +603,7 @@ export function buildTrafficSignal(mats: MaterialLibrary): THREE.Group {
  * with smooth organic proportions and gentle idle animation target pivots.
  */
 export function buildLivestockAnimal(
-  kind: 'cow' | 'buffalo' | 'goat' | 'hen',
+  kind: 'cow' | 'buffalo' | 'goat' | 'sheep' | 'hen',
 ): { group: THREE.Group; headPivot: THREE.Group } {
   const g = new THREE.Group();
   const headPivot = new THREE.Group();
@@ -601,14 +626,16 @@ export function buildLivestockAnimal(
     beak.position.set(0, -0.01, 0.09);
     headPivot.add(beak);
     g.add(headPivot);
+    tryUpgradeWorldAsset(g, 'hen', { targetHeight: 0.46 });
     return { group: g, headPivot };
   }
 
   const isBuffalo = kind === 'buffalo';
   const isGoat = kind === 'goat';
-  const sc = isGoat ? 0.56 : isBuffalo ? 1.12 : 1.0;
-  const bodyColor = isBuffalo ? 0x262426 : isGoat ? 0xc2b8aa : 0xcfb99e;
-  const patchColor = isBuffalo ? 0x1b191b : isGoat ? 0x6b5642 : 0x5c3e2a;
+  const isSheep = kind === 'sheep';
+  const sc = isGoat || isSheep ? 0.56 : isBuffalo ? 1.12 : 1.0;
+  const bodyColor = isBuffalo ? 0x262426 : isSheep ? 0xe6e0d4 : isGoat ? 0xc2b8aa : 0xcfb99e;
+  const patchColor = isBuffalo ? 0x1b191b : isSheep ? 0xbfb6a4 : isGoat ? 0x6b5642 : 0x5c3e2a;
 
   const furMat = new THREE.MeshStandardMaterial({ color: bodyColor, roughness: 0.92 });
   const patchMat = new THREE.MeshStandardMaterial({ color: patchColor, roughness: 0.94 });
@@ -655,6 +682,9 @@ export function buildLivestockAnimal(
   }
   g.add(headPivot);
   g.scale.setScalar(sc);
+
+  const targetH = isBuffalo ? 1.52 : isSheep ? 0.85 : isGoat ? 0.88 : 1.42;
+  tryUpgradeWorldAsset(g, kind, { targetHeight: targetH, preserveRotation: true, resetScale: true });
   return { group: g, headPivot };
 }
 
@@ -699,6 +729,11 @@ export function buildPetrolPump(mats: MaterialLibrary): THREE.Group {
     screen.position.set(dx, 1.18, 0.25);
     g.add(screen);
   }
+
+  tryUpgradeWorldAsset(g, 'petrol_pump', {
+    targetHeight: 2.4,
+    yawOffset: 0,
+  });
 
   return g;
 }
