@@ -20,6 +20,8 @@ import { buildVillageWorld } from './villageWorld';
 import { buildCityWorld } from './cityWorld';
 import { createSoundFX } from './audio';
 import { FarmStage, NearbyInteraction } from './gameState';
+import { createGlbVehicleGroup, reapplyVehicleFlip, toggleModelFlipOverride } from './modelLoader';
+import { getGlbVehicleSpec } from './vehicleCatalog';
 
 export interface DriveInput {
   left: boolean;
@@ -76,7 +78,9 @@ export interface SimulatorEngine {
   playSfx: (kind: 'cash' | 'water' | 'eat' | 'click') => void;
   setRotatedLandscape: (rotated: boolean) => void;
   summonBike: () => boolean;
-  assignJobVehicle: (type: 'bike' | 'rickshaw' | 'car' | 'tractor') => boolean;
+  selectVehicle: (vehicleId: string) => DrivableVehicle | null;
+  flipVehicleModel: (vehicleId: string) => boolean;
+  assignJobVehicle: (type: 'bike' | 'rickshaw' | 'car' | 'tractor', preferredId?: string) => boolean;
   setWaypoint: (x: number, z: number) => void;
   clearWaypoint: () => void;
   setWorkingJob: (active: boolean) => void;
@@ -577,9 +581,11 @@ export function createSimulatorEngine(
     activeVehicle = target;
     playerSpeed = 0;
 
-    // Attach hero directly INSIDE/ON the vehicle mesh so they are 100% VISIBLE while driving!
+    // Attach hero directly to vehicle mesh; hide inside solid enclosed GLB cars/SUV/bus so nothing pokes out.
+    const spec = getGlbVehicleSpec(target.id);
+    const hideInside = target.type === 'car' || Boolean(spec?.hideRiderInside && target.id !== 'tractor' && target.type !== 'bike');
     target.mesh.add(hero.root);
-    hero.root.visible = true;
+    hero.root.visible = !hideInside;
     hero.root.position.set(target.seatOffset.x, target.seatOffset.y, target.seatOffset.z);
     hero.root.rotation.set(0, 0, 0);
     hero.updatePose(target.type, 0.016, elapsed, 0);
@@ -1266,8 +1272,162 @@ export function createSimulatorEngine(
       sfx.playClick();
       return true;
     },
-    assignJobVehicle: (vehicleType) => {
+    selectVehicle: (vehicleId: string) => {
+      if (!activeWorld) return null;
+      const spec = getGlbVehicleSpec(vehicleId);
+      if (!spec) return null;
+      // Cleanly exit any currently driven vehicle first
+      const spawnYaw = activeVehicle ? activeVehicle.yaw : playerYaw;
+      const originX = activeVehicle ? activeVehicle.x : playerPos.x;
+      const originZ = activeVehicle ? activeVehicle.z : playerPos.z;
+      if (activeVehicle) {
+        detatchHeroToScene();
+        activeVehicle.speed = 0;
+        activeVehicle.mesh.rotation.z = 0;
+        activeVehicle = null;
+      }
+
+      // Remove previous dynamically selected slot to keep the world clean and fast
+      const prevIdx = activeWorld.vehicles.findIndex((v) => Boolean(v.mesh.userData.isDynamicSelected));
+      if (prevIdx >= 0) {
+        const old = activeWorld.vehicles[prevIdx];
+        activeWorld.group.remove(old.mesh);
+        activeWorld.vehicles.splice(prevIdx, 1);
+      }
+
+      const existing = activeWorld.vehicles.find((v) => v.id === vehicleId);
+      const pad = spec.physicsType === 'bike' ? 0.75 : spec.id === 'bus' ? 2.6 : 1.45;
+      const [vx, vz] = resolveCollisions(originX, originZ, pad, existing?.id);
+
+      let chosen: DrivableVehicle;
+      if (existing) {
+        chosen = existing;
+        chosen.name = spec.name;
+        chosen.type = spec.physicsType;
+        chosen.maxSpeed = spec.maxSpeed;
+        chosen.accel = spec.accel;
+        chosen.turnRate = spec.turnRate;
+        chosen.heavyHorn = spec.heavyHorn;
+        chosen.cameraDist = spec.cameraDist;
+        chosen.cameraHeight = spec.cameraHeight;
+        chosen.seatOffset = { ...spec.seatOffset };
+        chosen.fuel = 100;
+        chosen.x = vx;
+        chosen.z = vz;
+        chosen.yaw = spawnYaw;
+        chosen.speed = 0;
+        chosen.mesh.position.set(vx, activeWorld.groundHeightAt(vx, vz), vz);
+        chosen.mesh.rotation.y = spawnYaw;
+      } else {
+        const mesh = createGlbVehicleGroup(spec.id);
+        mesh.userData.isDynamicSelected = true;
+        mesh.position.set(vx, activeWorld.groundHeightAt(vx, vz), vz);
+        mesh.rotation.y = spawnYaw;
+        activeWorld.group.add(mesh);
+        chosen = {
+          id: spec.id,
+          name: spec.name,
+          type: spec.physicsType,
+          mesh,
+          x: vx,
+          z: vz,
+          yaw: spawnYaw,
+          speed: 0,
+          maxSpeed: spec.maxSpeed,
+          accel: spec.accel,
+          turnRate: spec.turnRate,
+          fuel: 100,
+          heavyHorn: spec.heavyHorn,
+          cameraDist: spec.cameraDist,
+          cameraHeight: spec.cameraHeight,
+          seatOffset: { ...spec.seatOffset },
+        };
+        activeWorld.vehicles.push(chosen);
+      }
+
+      enterVehicle(chosen.id);
+      return chosen;
+    },
+    flipVehicleModel: (vehicleId: string) => {
+      const flipped = toggleModelFlipOverride(vehicleId);
+      reapplyVehicleFlip(scene, vehicleId);
+      sfx.playClick();
+      return flipped;
+    },
+    assignJobVehicle: (vehicleType, preferredId) => {
       if (!activeWorld) return false;
+      if (preferredId) {
+        const spec = getGlbVehicleSpec(preferredId);
+        if (spec) {
+          const spawnYaw = activeVehicle ? activeVehicle.yaw : playerYaw;
+          const originX = activeVehicle ? activeVehicle.x : playerPos.x;
+          const originZ = activeVehicle ? activeVehicle.z : playerPos.z;
+          if (activeVehicle) {
+            detatchHeroToScene();
+            activeVehicle.speed = 0;
+            activeVehicle.mesh.rotation.z = 0;
+            activeVehicle = null;
+          }
+          const prevIdx = activeWorld.vehicles.findIndex((v) => Boolean(v.mesh.userData.isDynamicSelected));
+          if (prevIdx >= 0) {
+            const old = activeWorld.vehicles[prevIdx];
+            activeWorld.group.remove(old.mesh);
+            activeWorld.vehicles.splice(prevIdx, 1);
+          }
+          const existing = activeWorld.vehicles.find((v) => v.id === preferredId);
+          const pad = spec.physicsType === 'bike' ? 0.7 : spec.id === 'bus' ? 2.5 : 1.4;
+          const nx = originX + Math.sin(spawnYaw + Math.PI * 0.5) * 1.9;
+          const nz = originZ + Math.cos(spawnYaw + Math.PI * 0.5) * 1.9;
+          const [vx, vz] = resolveCollisions(nx, nz, pad, existing?.id);
+          let chosen: DrivableVehicle;
+          if (existing) {
+            chosen = existing;
+            chosen.name = spec.name;
+            chosen.type = spec.physicsType;
+            chosen.maxSpeed = spec.maxSpeed;
+            chosen.accel = spec.accel;
+            chosen.turnRate = spec.turnRate;
+            chosen.heavyHorn = spec.heavyHorn;
+            chosen.cameraDist = spec.cameraDist;
+            chosen.cameraHeight = spec.cameraHeight;
+            chosen.seatOffset = { ...spec.seatOffset };
+            chosen.fuel = Math.max(chosen.fuel, 100);
+            chosen.x = vx;
+            chosen.z = vz;
+            chosen.yaw = spawnYaw;
+            chosen.speed = 0;
+            chosen.mesh.position.set(vx, activeWorld.groundHeightAt(vx, vz), vz);
+            chosen.mesh.rotation.y = spawnYaw;
+          } else {
+            const mesh = createGlbVehicleGroup(spec.id);
+            mesh.userData.isDynamicSelected = true;
+            mesh.position.set(vx, activeWorld.groundHeightAt(vx, vz), vz);
+            mesh.rotation.y = spawnYaw;
+            activeWorld.group.add(mesh);
+            chosen = {
+              id: spec.id,
+              name: spec.name,
+              type: spec.physicsType,
+              mesh,
+              x: vx,
+              z: vz,
+              yaw: spawnYaw,
+              speed: 0,
+              maxSpeed: spec.maxSpeed,
+              accel: spec.accel,
+              turnRate: spec.turnRate,
+              fuel: 100,
+              heavyHorn: spec.heavyHorn,
+              cameraDist: spec.cameraDist,
+              cameraHeight: spec.cameraHeight,
+              seatOffset: { ...spec.seatOffset },
+            };
+            activeWorld.vehicles.push(chosen);
+          }
+          enterVehicle(chosen.id);
+          return true;
+        }
+      }
       const target = activeWorld.vehicles.find((v) => v.type === vehicleType);
       if (!target) return false;
       // Place job vehicle cleanly right beside player on open road & mount automatically!

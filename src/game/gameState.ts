@@ -1,5 +1,6 @@
 import type { HairStyleId } from './character';
 import type { EnvironmentId, WeatherMode } from './types';
+import { GLB_VEHICLE_SPECS } from './vehicleCatalog';
 
 export type ShopCategory =
   | 'grocery'
@@ -275,11 +276,11 @@ export const JOBS: JobDef[] = [
   { id: 'construction', title: 'Brickwork Mazdoor', location: 'village', pay: 1800, energyCost: 22, hungerCost: 14, desc: 'Village house plastering' },
   { id: 'workshop_helper', title: 'Auto Workshop Helper', location: 'city', pay: 2200, energyCost: 20, hungerCost: 12, desc: 'Tyre changes & oil service' },
   { id: 'shop_clerk', title: 'Mall Shop Assistant', location: 'city', pay: 2600, energyCost: 18, hungerCost: 11, desc: 'Assist customers & shelves' },
-  { id: 'delivery_rider', title: 'Food Delivery Rider', location: 'city', pay: 3200, energyCost: 22, hungerCost: 14, desc: 'Bike parcels across avenues' },
-  { id: 'rickshaw_run', title: 'CNG Rickshaw Driver', location: 'city', pay: 3800, energyCost: 23, hungerCost: 15, desc: 'City boulevard passenger drops' },
+  { id: 'delivery_rider', title: 'Food Delivery Rider', location: 'city', pay: 3200, energyCost: 22, hungerCost: 14, desc: 'Honda 70 par food parcels deliver karein' },
+  { id: 'rickshaw_run', title: 'City Taxi Driver', location: 'city', pay: 3800, energyCost: 23, hungerCost: 15, desc: 'Yellow Taxi par sawariyan pick & drop karein' },
   { id: 'security_patrol', title: 'Night Security Patrol', location: 'city', pay: 4100, energyCost: 21, hungerCost: 12, desc: 'Bank, tower & market night guard patrol' },
   { id: 'showroom_agent', title: 'Showroom Sales Agent', location: 'city', pay: 4600, energyCost: 20, hungerCost: 12, desc: 'Close used & new car deals' },
-  { id: 'vip_taxi', title: 'VIP Taxi / Careem Driver', location: 'city', pay: 5200, energyCost: 20, hungerCost: 13, desc: 'Car par 3 VIP sawariyan drop karein' },
+  { id: 'vip_taxi', title: 'VIP Taxi / Careem Driver', location: 'city', pay: 5200, energyCost: 20, hungerCost: 13, desc: 'Taxi par 3 VIP sawariyan drop karein' },
   { id: 'office_clerk', title: 'City Tower Accounts', location: 'city', pay: 5400, energyCost: 22, hungerCost: 13, desc: 'Corporate desk job at plaza' },
 ];
 
@@ -291,17 +292,17 @@ export interface VehicleCatalogItem {
   desc: string;
 }
 
-export const VEHICLE_CATALOG: VehicleCatalogItem[] = [
-  { id: 'v_bike', name: 'Honda 70cc Bike', type: 'bike', price: 0, desc: 'Fast & low fuel starter ride' },
-  { id: 'c_rickshaw', name: 'CNG Auto-Rickshaw', type: 'rickshaw', price: 18000, desc: 'Great city work vehicle' },
-  { id: 'v_ybr', name: 'Yamaha YBR 125G', type: 'bike', price: 32000, desc: 'Stylish touring bike for city & village' },
-  { id: 'v_tractor', name: 'Punjab Tractor', type: 'tractor', price: 45000, desc: 'Heavy village farm powerhouse' },
-  { id: 'c_car', name: 'Pearl White Sedan', type: 'car', price: 85000, desc: 'Smooth family sedan' },
-  { id: 'c_suv', name: 'Black 4x4 SUV', type: 'car', price: 145000, desc: 'Luxury VIP SUV for grand city drive' },
-];
+export const VEHICLE_CATALOG: VehicleCatalogItem[] = GLB_VEHICLE_SPECS.map((v) => ({
+  id: v.id,
+  name: v.name,
+  type: v.physicsType,
+  price: v.price,
+  desc: v.desc,
+}));
 
 export interface ShowroomCarListing {
   id: string;
+  modelId?: string;
   name: string;
   year: number;
   isUsed: boolean;
@@ -313,30 +314,34 @@ export interface ShowroomCarListing {
   colorHex?: number;
 }
 
-/** Separate USED CAR AUCTION YARD — buy low, repair at Garage, sell at 2× DOUBLE price in Showroom! */
+/** Separate USED CAR AUCTION YARD — buy low (real GLB fleet), repair at Garage, sell at 2× DOUBLE price! */
 export const USED_CAR_AUCTION: Omit<ShowroomCarListing, 'id' | 'askPrice'>[] = [
-  { name: 'Mehran 2015', year: 2015, isUsed: true, buyPrice: 9000, condition: 52, clean: false, colorHex: 0xc8c7c1 },
-  { name: 'Alto VXR 2019', year: 2019, isUsed: true, buyPrice: 16000, condition: 58, clean: false, colorHex: 0x8e959c },
-  { name: 'Cultus AGS 2020', year: 2020, isUsed: true, buyPrice: 22000, condition: 64, clean: false, colorHex: 0x3b4d63 },
-  { name: 'Corolla GLi 2017', year: 2017, isUsed: true, buyPrice: 28000, condition: 56, clean: false, colorHex: 0x6b2528 },
-  { name: 'Civic Oriel 2019', year: 2019, isUsed: true, buyPrice: 36000, condition: 60, clean: false, colorHex: 0x22384f },
+  { modelId: 'honda_70', name: 'Honda 70 Bike (Used)', year: 2019, isUsed: true, buyPrice: 8500, condition: 58, clean: false, colorHex: 0x8f2222 },
+  { modelId: 'hatchback', name: 'Hatchback (Used)', year: 2018, isUsed: true, buyPrice: 16500, condition: 56, clean: false, colorHex: 0x8e959c },
+  { modelId: 'extra_car', name: 'CAR Model (Used)', year: 2019, isUsed: true, buyPrice: 21500, condition: 62, clean: false, colorHex: 0x3b4d63 },
+  { modelId: 'taxi', name: 'Taxi (Used)', year: 2017, isUsed: true, buyPrice: 24000, condition: 55, clean: false, colorHex: 0xeab308 },
+  { modelId: 'sedan_car', name: 'Sedan Car (Used)', year: 2020, isUsed: true, buyPrice: 29500, condition: 60, clean: false, colorHex: 0x6b2528 },
+  { modelId: 'tractor', name: 'Tractor (Used)', year: 2016, isUsed: true, buyPrice: 32000, condition: 54, clean: false, colorHex: 0xa42822 },
 ];
 
-/** Separate NEW CAR DEALERSHIP LOT — brand new showroom stock with high profit margin */
+/** Separate NEW CAR DEALERSHIP LOT — brand new 2025 GLB showroom stock with high profit margin */
 export const NEW_CAR_MARKET: Omit<ShowroomCarListing, 'id' | 'askPrice'>[] = [
-  { name: 'Alto VXL 2025 (New)', year: 2025, isUsed: false, buyPrice: 26000, condition: 100, clean: true, colorHex: 0xe5e7eb },
-  { name: 'Yaris ATIV 2025 (New)', year: 2025, isUsed: false, buyPrice: 44000, condition: 100, clean: true, colorHex: 0x9ca3af },
-  { name: 'Honda Civic RS 2025', year: 2025, isUsed: false, buyPrice: 58000, condition: 100, clean: true, colorHex: 0x991b1b },
-  { name: 'Hilux Revo 2025', year: 2025, isUsed: false, buyPrice: 78000, condition: 100, clean: true, colorHex: 0x1f2937 },
-  { name: 'Fortuner Legender', year: 2025, isUsed: false, buyPrice: 105000, condition: 100, clean: true, colorHex: 0xf8fafc },
+  { modelId: 'ybr_125', name: 'YBR 125 Bike (New)', year: 2025, isUsed: false, buyPrice: 24000, condition: 100, clean: true, colorHex: 0x1d4d82 },
+  { modelId: 'sedan_car', name: 'Sedan Car (New)', year: 2025, isUsed: false, buyPrice: 44000, condition: 100, clean: true, colorHex: 0xe5e7eb },
+  { modelId: 'suv', name: 'SUV (New)', year: 2025, isUsed: false, buyPrice: 68000, condition: 100, clean: true, colorHex: 0x374151 },
+  { modelId: 'dodge_charger', name: 'Dodge Charger (New)', year: 2025, isUsed: false, buyPrice: 92000, condition: 100, clean: true, colorHex: 0x991b1b },
+  { modelId: 'range_rover', name: 'Range Rover (New)', year: 2025, isUsed: false, buyPrice: 108000, condition: 100, clean: true, colorHex: 0x1f2937 },
+  { modelId: 'nissan_gtr', name: 'Nissan GTR (New)', year: 2025, isUsed: false, buyPrice: 125000, condition: 100, clean: true, colorHex: 0xf8fafc },
+  { modelId: 'bus', name: 'Bus (New)', year: 2025, isUsed: false, buyPrice: 98000, condition: 100, clean: true, colorHex: 0x0284c7 },
 ];
 
-/** Walk-in NPC customers selling their personal cars TO your showroom */
+/** Walk-in NPC customers selling their personal GLB vehicles TO your showroom */
 export const CUSTOMER_TRADE_INS: Array<{ seller: string; car: Omit<ShowroomCarListing, 'id' | 'askPrice'> }> = [
-  { seller: 'Tariq Bhai', car: { name: 'WagonR 2018', year: 2018, isUsed: true, buyPrice: 13500, condition: 62, clean: false, colorHex: 0x3b4048 } },
-  { seller: 'Bilal Ahmed', car: { name: 'City Aspire 2020', year: 2020, isUsed: true, buyPrice: 24500, condition: 68, clean: false, colorHex: 0x1e3a5f } },
-  { seller: 'Hamza Khan', car: { name: 'Swift GLX 2022', year: 2022, isUsed: true, buyPrice: 29000, condition: 74, clean: false, colorHex: 0xa63a35 } },
-  { seller: 'Salman Malik', car: { name: 'Corolla Altis 2021', year: 2021, isUsed: true, buyPrice: 38000, condition: 70, clean: false, colorHex: 0xd1d5db } },
+  { seller: 'Tariq Bhai', car: { modelId: 'hatchback', name: 'Hatchback (2019)', year: 2019, isUsed: true, buyPrice: 15500, condition: 64, clean: false, colorHex: 0x3b4048 } },
+  { seller: 'Bilal Ahmed', car: { modelId: 'taxi', name: 'Taxi (2020)', year: 2020, isUsed: true, buyPrice: 22500, condition: 68, clean: false, colorHex: 0xeab308 } },
+  { seller: 'Hamza Khan', car: { modelId: 'sedan_car', name: 'Sedan Car (2022)', year: 2022, isUsed: true, buyPrice: 29000, condition: 74, clean: false, colorHex: 0xa63a35 } },
+  { seller: 'Salman Malik', car: { modelId: 'suv', name: 'SUV (2021)', year: 2021, isUsed: true, buyPrice: 44000, condition: 70, clean: false, colorHex: 0xd1d5db } },
+  { seller: 'Usman Shah', car: { modelId: 'dodge_charger', name: 'Dodge Charger (2020)', year: 2020, isUsed: true, buyPrice: 54000, condition: 66, clean: false, colorHex: 0x7f1d1d } },
 ];
 
 /** Backwards-compat combined view if referenced */
@@ -497,7 +502,7 @@ export const DEFAULT_SAVE: SaveState = {
   dairyHealth: 95,
   dairyReady: 55,
   shedLevel: 1,
-  ownedVehicles: ['v_bike'],
+  ownedVehicles: ['honda_70'],
   showroomOwned: false,
   showroomLevel: 1,
   showroomStaff: 0,
@@ -589,8 +594,8 @@ function normalizeSaveObject(parsed: Partial<SaveState>): SaveState {
     },
     ownedVehicles:
       Array.isArray(parsed.ownedVehicles) && parsed.ownedVehicles.length > 0
-        ? Array.from(new Set(['v_bike', ...parsed.ownedVehicles]))
-        : ['v_bike'],
+        ? Array.from(new Set(['honda_70', ...parsed.ownedVehicles]))
+        : ['honda_70'],
     ownedProperties:
       parsed.ownedProperties && typeof parsed.ownedProperties === 'object'
         ? { v_house_small: 1, ...parsed.ownedProperties }

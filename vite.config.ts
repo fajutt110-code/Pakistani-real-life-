@@ -49,14 +49,43 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2,glb}'],
-          maximumFileSizeToCacheInBytes: 15 * 1024 * 1024,
+          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2,glb}', 'models/manifest.json'],
+          maximumFileSizeToCacheInBytes: 25 * 1024 * 1024,
         },
         devOptions: {
           enabled: true,
           type: 'module',
         },
       }),
+      // Automatically scans public/models/*.glb and emits /models/manifest.json
+      // so every uploaded GLB vehicle in GitHub public/models/ loads 100% offline with zero hardcoded typos.
+      {
+        name: 'generate-glb-models-manifest',
+        configureServer(server) {
+          server.middlewares.use('/models/manifest.json', (_req, res) => {
+            const modelsDir = path.resolve(__dirname, 'public/models');
+            const files = fs.existsSync(modelsDir)
+              ? fs.readdirSync(modelsDir).filter((f) => /\.glb$/i.test(f)).sort()
+              : [];
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({ files }));
+          });
+        },
+        closeBundle(error?: Error): void {
+          if (error) return;
+          const modelsDir = path.resolve(__dirname, 'public/models');
+          const distModelsDir = path.resolve(__dirname, 'dist/models');
+          const files = fs.existsSync(modelsDir)
+            ? fs.readdirSync(modelsDir).filter((f) => /\.glb$/i.test(f)).sort()
+            : [];
+          fs.mkdirSync(distModelsDir, { recursive: true });
+          fs.writeFileSync(
+            path.join(distModelsDir, 'manifest.json'),
+            JSON.stringify({ files }, null, 2),
+            'utf-8',
+          );
+        },
+      },
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.

@@ -7,13 +7,11 @@ import {
   createStorefrontTexture,
 } from './textures';
 import {
-  buildAutoRickshaw,
   buildBroadleafTree,
-  buildCar,
   buildDatePalm,
-  buildMotorcycle,
   buildStreetLamp,
   buildTrafficSignal,
+  buildVehicleById,
 } from './props';
 import { createPakistaniCharacter, HumanCharacter } from './character';
 import { ColliderBox, DrivableVehicle, InteractionZone, WorldContext } from './types';
@@ -54,7 +52,7 @@ export function buildCityWorld(
   const movingTraffic: Array<{
     mesh: THREE.Group;
     driver: ReturnType<typeof createPakistaniCharacter>;
-    pose: 'car' | 'rickshaw';
+    pose: 'car' | 'rickshaw' | 'bike' | 'bus';
     axis?: 'x' | 'z';
     dir: 1 | -1;
     speed: number;
@@ -596,24 +594,23 @@ export function buildCityWorld(
   signal.position.set(-8.6, 0.18, -2.5);
   group.add(signal);
 
-  // --- 6. Parked Modern Cars, CNG Auto-Rickshaws & Motorcycle ---
+  // --- 6. Parked GLB Vehicles (All loaded strictly from /models/) ---
   const parkedCars: Array<{
     x: number;
     z: number;
     rotY: number;
-    color: number;
-    variant: 'sedan' | 'suv' | 'hatch';
+    vehicleId: string;
   }> = [
-    { x: -5.6, z: 2.2, rotY: Math.PI, color: 0xdeddd8, variant: 'sedan' }, // Pearl White
-    { x: -5.6, z: -13.5, rotY: Math.PI, color: 0x3b4048, variant: 'suv' }, // Graphite SUV
-    { x: -5.6, z: -28.0, rotY: Math.PI, color: 0x8e959c, variant: 'hatch' }, // Metallic Silver
-    { x: 5.6, z: 4.5, rotY: 0, color: 0x22384f, variant: 'sedan' }, // Deep Navy
-    { x: 5.6, z: -14.8, rotY: 0, color: 0x6b2528, variant: 'sedan' }, // Burgundy
-    { x: 5.6, z: -32.0, rotY: 0, color: 0xc8c7c1, variant: 'suv' }, // Silver SUV
+    { x: -5.6, z: 2.2, rotY: Math.PI, vehicleId: 'sedan_car' },
+    { x: -5.6, z: -13.5, rotY: Math.PI, vehicleId: 'range_rover' },
+    { x: -5.6, z: -28.0, rotY: Math.PI, vehicleId: 'hatchback' },
+    { x: 5.6, z: 4.5, rotY: 0, vehicleId: 'nissan_gtr' },
+    { x: 5.6, z: -14.8, rotY: 0, vehicleId: 'dodge_charger' },
+    { x: 5.6, z: -32.0, rotY: 0, vehicleId: 'suv' },
   ];
   let drivableCar: THREE.Group | null = null;
   parkedCars.forEach((c, idx) => {
-    const car = buildCar(mats, c.color, c.variant);
+    const car = buildVehicleById(c.vehicleId);
     car.position.set(c.x, 0, c.z);
     car.rotation.y = c.rotY;
     group.add(car);
@@ -624,21 +621,27 @@ export function buildCityWorld(
     }
   });
 
-  // Green & Yellow Pakistani CNG Auto-Rickshaws
-  const r1 = buildAutoRickshaw(mats);
+  // Parked Taxi & Extra Car (GLB)
+  const r1 = buildVehicleById('taxi');
   r1.position.set(5.4, 0, -5.8);
   r1.rotation.y = 0.08;
   group.add(r1);
-  const r2 = buildAutoRickshaw(mats);
+  const r2 = buildVehicleById('extra_car');
   r2.position.set(-5.4, 0, -21.2);
   r2.rotation.y = Math.PI - 0.1;
   group.add(r2);
 
-  // Parked commuter motorcycle near bakery
-  const bike = buildMotorcycle(mats, 0x1d4d82);
+  // Parked YBR 125 Bike near bakery (GLB)
+  const bike = buildVehicleById('ybr_125');
   bike.position.set(-9.1, 0.18, 8.2);
   bike.rotation.y = -0.65;
   group.add(bike);
+
+  // Parked Bicycle near park entrance (GLB)
+  const bicycle = buildVehicleById('bicycle');
+  bicycle.position.set(9.1, 0.18, 12.2);
+  bicycle.rotation.y = 0.45;
+  group.add(bicycle);
 
   // --- 7. Animated City Pedestrians Strolling Both Sidewalks ---
   const pedPresets = [
@@ -709,61 +712,60 @@ export function buildCityWorld(
     ...(drivableCar
       ? [
           {
-            id: 'c_car',
-            name: 'Pearl White Sedan',
+            id: 'sedan_car',
+            name: 'Sedan Car',
             type: 'car' as const,
             mesh: drivableCar,
             x: (drivableCar as THREE.Group).position.x,
             z: (drivableCar as THREE.Group).position.z,
             yaw: (drivableCar as THREE.Group).rotation.y,
             speed: 0,
-            maxSpeed: 17.5,
-            accel: 12.2,
-            turnRate: 2.0,
+            maxSpeed: 18.2,
+            accel: 12.6,
+            turnRate: 2.02,
             fuel: 88,
             heavyHorn: false,
             cameraDist: 6.8,
             cameraHeight: 2.05,
-            // Pakistani right-hand drive seat (when car faces +Z, right side is -X)
             seatOffset: { x: -0.34, y: 0.42, z: -0.08 },
           },
         ]
       : []),
     {
-      id: 'c_rickshaw',
-      name: 'CNG Auto-Rickshaw',
+      id: 'taxi',
+      name: 'Taxi',
       type: 'rickshaw',
       mesh: r1,
       x: r1.position.x,
       z: r1.position.z,
       yaw: r1.rotation.y,
       speed: 0,
-      maxSpeed: 12.2,
-      accel: 9.2,
-      turnRate: 2.45,
+      maxSpeed: 17.8,
+      accel: 12.6,
+      turnRate: 2.08,
       fuel: 74,
       heavyHorn: false,
-      cameraDist: 5.8,
-      cameraHeight: 1.95,
-      seatOffset: { x: 0, y: 0.68, z: 0.2 },
+      cameraDist: 6.7,
+      cameraHeight: 2.05,
+      seatOffset: { x: -0.34, y: 0.44, z: -0.08 },
     },
     {
-      id: 'c_bike',
-      name: 'Blue 70cc Bike',
+      id: 'ybr_125',
+      name: 'YBR 125 Bike',
       type: 'bike',
       mesh: bike,
       x: bike.position.x,
       z: bike.position.z,
       yaw: bike.rotation.y,
       speed: 0,
-      maxSpeed: 13.8,
-      accel: 11.2,
-      turnRate: 2.35,
+      maxSpeed: 16.5,
+      accel: 13.0,
+      turnRate: 2.4,
       fuel: 90,
       heavyHorn: false,
       cameraDist: 5.0,
       cameraHeight: 1.65,
-      seatOffset: { x: 0, y: 0.72, z: -0.28 },
+      seatOffset: { x: 0, y: 0.72, z: -0.22 },
     },
   ];
 
@@ -828,6 +830,51 @@ export function buildCityWorld(
   addCityProperty(48, -18, 12, 11, 7.2, mats.plasterWarm, 'MODEL TOWN HOUSE', 'ماڈل ٹاؤن ہاؤس', '#5f432c', '-x');
   addCityProperty(48, -48, 14, 12, 8.6, mats.plasterSlate, 'DHA LUXURY VILLA', 'ڈی ایچ اے ولا', '#1e4238', '-x');
   addCityProperty(39.5, -62, 14, 10, 9.4, mats.brickLight, 'BAHRIA PENTHOUSE VILLA', 'بحریہ پینٹ ہاؤس ولا', '#4c1d95', '-z');
+
+  // --- Dedicated Paved Parking Bays ('P') at ALL 6 City Houses ---
+  const pLineMat = trackMat(new THREE.MeshBasicMaterial({ color: 0xf8fafc }));
+  const pCurbMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.72 }));
+  const pAsphaltMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x262b32, roughness: 0.88 }));
+  const addCityParkingBay = (px: number, pz: number, rotY: number, parkedVehicleId?: string) => {
+    const bay = new THREE.Group();
+    bay.position.set(px, 0.035, pz);
+    bay.rotation.y = rotY;
+    const pad = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(3.2, 5.6)), pAsphaltMat);
+    pad.rotation.x = -Math.PI * 0.5;
+    pad.receiveShadow = true;
+    bay.add(pad);
+    // Crisp white stall lines (left, right, back)
+    for (const sx of [-1.48, 1.48]) {
+      const side = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.12, 5.2)), pLineMat);
+      side.rotation.x = -Math.PI * 0.5;
+      side.position.set(sx, 0.01, 0);
+      bay.add(side);
+    }
+    const back = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(3.08, 0.14)), pLineMat);
+    back.rotation.x = -Math.PI * 0.5;
+    back.position.set(0, 0.01, -2.55);
+    bay.add(back);
+    // Yellow wheel stopper curb
+    const stop = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.0, 0.12, 0.18)), pCurbMat);
+    stop.position.set(0, 0.06, -2.0);
+    bay.add(stop);
+    if (parkedVehicleId) {
+      const v = buildVehicleById(parkedVehicleId);
+      v.position.set(0, 0.02, 0.1);
+      bay.add(v);
+      const isAlongX = Math.abs(Math.sin(rotY)) > 0.6;
+      const rx = isAlongX ? 2.4 : 1.15;
+      const rz = isAlongX ? 1.15 : 2.4;
+      colliders.push({ minX: px - rx, maxX: px + rx, minZ: pz - rz, maxZ: pz + rz });
+    }
+    group.add(bay);
+  };
+  addCityParkingBay(48, 4.3, Math.PI * 0.5, 'sedan_car');       // City Family Home
+  addCityParkingBay(56.6, 12.0, 0, 'suv');                      // Gulberg Apartment
+  addCityParkingBay(57.2, -18.0, 0, 'extra_car');               // Model Town House
+  addCityParkingBay(60.5, -24.2, Math.PI * 0.5, 'hatchback');   // Johar Town Portion
+  addCityParkingBay(48.0, -38.8, Math.PI * 0.5, 'range_rover'); // DHA Luxury Villa
+  addCityParkingBay(28.8, -62.0, 0, 'nissan_gtr');              // Bahria Penthouse Villa
 
   // --- WEST AUTO & INDUSTRIAL DISTRICT: OPEN WALK-IN Khan Autos Showroom & Repair Garage ---
   // 1) OPEN WALK-IN KHAN AUTOS SHOWROOM (-48, -18, facing +X toward avenue x = -36!)
@@ -895,19 +942,21 @@ export function buildCityWorld(
     );
     disc.position.set(-1.1, 0.22, 1.8);
     show.add(disc);
-    const insideCar = buildCar(mats, 0xdc2626, 'sedan');
+    const insideCar = buildVehicleById('nissan_gtr');
     insideCar.position.set(-1.1, 0.3, 1.8);
     insideCar.rotation.y = Math.PI * 0.38;
     show.add(insideCar);
-    // 3 GLEAMING CARS PARKED OUTSIDE in front of Showroom forecourt!
-    const outsideShowCars: Array<{ x: number; z: number; color: number; variant: 'sedan' | 'suv' | 'hatch' }> = [
-      { x: 6.4, z: -4.6, color: 0xf8fafc, variant: 'suv' },
-      { x: 6.4, z: 0.0, color: 0x1d4ed8, variant: 'sedan' },
-      { x: 6.4, z: 4.6, color: 0x0f172a, variant: 'hatch' },
+    // GLEAMING GLB CARS & YBR 125 PARKED OUTSIDE in front of Showroom forecourt!
+    const outsideShowCars: Array<{ x: number; z: number; modelId: string }> = [
+      { x: 6.4, z: -4.8, modelId: 'range_rover' },
+      { x: 6.4, z: 0.0, modelId: 'dodge_charger' },
+      { x: 6.4, z: 4.8, modelId: 'suv' },
+      { x: -1.4, z: -3.2, modelId: 'sedan_car' },
+      { x: 2.2, z: 4.6, modelId: 'ybr_125' },
     ];
     outsideShowCars.forEach((oc) => {
-      const car = buildCar(mats, oc.color, oc.variant);
-      car.position.set(oc.x, 0.08, oc.z);
+      const car = buildVehicleById(oc.modelId);
+      car.position.set(oc.x, oc.x < 4 ? 0.14 : 0.08, oc.z);
       car.rotation.y = Math.PI * 0.5;
       show.add(car);
     });
@@ -915,7 +964,7 @@ export function buildCityWorld(
     const shTex = trackTex(createSignboardTexture({
       title: 'KHAN AUTOS SHOWROOM',
       urdu: 'خان آٹوز اوپن شوروم',
-      subtitle: 'BUY & SELL CARS · MANAGER $50/HR',
+      subtitle: 'BUY & SELL CARS · MANAGER RS. 1,000/HR',
       bgColor: '#1e3a8a',
     }));
     const shSign = new THREE.Mesh(
@@ -1005,7 +1054,7 @@ export function buildCityWorld(
       rail.position.set(-1.2, 0.24, lz);
       gar.add(rail);
     }
-    const bayCar = buildCar(mats, 0x64748b, 'hatch');
+    const bayCar = buildVehicleById('hatchback');
     bayCar.position.set(-1.2, 0.3, -1.9);
     bayCar.rotation.y = Math.PI * 0.5;
     gar.add(bayCar);
@@ -1083,13 +1132,14 @@ export function buildCityWorld(
         nLot.add(col);
       }
     }
-    const newColors: Array<{ x: number; c: number; v: 'sedan' | 'suv' | 'hatch' }> = [
-      { x: -4.4, c: 0xffffff, v: 'suv' },
-      { x: 0.0, c: 0x991b1b, v: 'sedan' },
-      { x: 4.4, c: 0x0f172a, v: 'sedan' },
+    const newColors: Array<{ x: number; modelId: string }> = [
+      { x: -5.4, modelId: 'range_rover' },
+      { x: -1.8, modelId: 'nissan_gtr' },
+      { x: 1.8, modelId: 'dodge_charger' },
+      { x: 5.2, modelId: 'suv' },
     ];
     newColors.forEach((nc) => {
-      const car = buildCar(mats, nc.c, nc.v);
+      const car = buildVehicleById(nc.modelId);
       car.position.set(nc.x, 0.12, 0.2);
       car.rotation.y = Math.PI * 0.5;
       nLot.add(car);
@@ -1143,13 +1193,14 @@ export function buildCityWorld(
       sideRail.position.set(0, 0.52, fz);
       uLot.add(sideRail);
     }
-    const usedColors: Array<{ x: number; c: number; v: 'sedan' | 'hatch' }> = [
-      { x: -4.4, c: 0x9ca3af, v: 'hatch' },
-      { x: 0.0, c: 0x6b2528, v: 'sedan' },
-      { x: 4.4, c: 0x475569, v: 'hatch' },
+    const usedColors: Array<{ x: number; modelId: string }> = [
+      { x: -5.4, modelId: 'hatchback' },
+      { x: -1.8, modelId: 'extra_car' },
+      { x: 1.8, modelId: 'taxi' },
+      { x: 5.2, modelId: 'sedan_car' },
     ];
     usedColors.forEach((uc) => {
-      const car = buildCar(mats, uc.c, uc.v);
+      const car = buildVehicleById(uc.modelId);
       car.position.set(uc.x, 0.12, 0.0);
       car.rotation.y = Math.PI * 0.5;
       uLot.add(car);
@@ -1484,7 +1535,7 @@ export function buildCityWorld(
     { id: 'c_hospital', kind: 'shop', label: 'City General Hospital', x: 22, z: -68.5, radius: 5.2, shopType: 'pharmacy' },
     { id: 'c_pharmacy', kind: 'shop', label: 'Shifa Pharmacy', x: 56, z: -68.5, radius: 4.8, shopType: 'pharmacy' },
     // South Outer Ring Highway (Terminal Job, Bakery, Mall Job & Modern Super Mart!)
-    { id: 'c_terminal', kind: 'jobs', jobId: 'rickshaw_run', label: 'Job: CNG Rickshaw Driver', x: -54, z: 53.5, radius: 5.2 },
+    { id: 'c_terminal', kind: 'jobs', jobId: 'rickshaw_run', label: 'Job: City Taxi Driver', x: -54, z: 53.5, radius: 5.2 },
     { id: 'c_bakery', kind: 'shop', label: 'Al-Madina Bakery', x: -22, z: 53.5, radius: 4.8, shopType: 'mart' },
     { id: 'c_civic', kind: 'jobs', jobId: 'shop_clerk', label: 'Job: Mall Shop Assistant', x: 22, z: 53.5, radius: 5.0 },
     { id: 'c_mart', kind: 'shop', label: 'Punjab Super Mart (City)', x: 54, z: 53.5, radius: 5.0, shopType: 'mart' },
@@ -1493,7 +1544,7 @@ export function buildCityWorld(
     { id: 'c_travel', kind: 'travel', label: 'GT Road → Village', x: 0, z: 28, radius: 5.5, targetEnv: 'village' },
   ];
 
-  // --- Live Multi-Avenue City Traffic (N-S Boulevard, Outer Avenues & E-W Cross Streets!) ---
+  // --- Live Multi-Avenue City Traffic (Cars, Taxi, Bus & Bikes on all avenues & outer ring!) ---
   const trafficSpecs: Array<{
     x: number;
     z: number;
@@ -1502,30 +1553,35 @@ export function buildCityWorld(
     speed: number;
     min: number;
     max: number;
-    kind: 'sedan' | 'hatch' | 'rickshaw';
-    color: number;
+    modelId: string;
+    pose: 'car' | 'rickshaw' | 'bike' | 'bus';
   }> = [
-    { x: -2.85, z: -48, axis: 'z', dir: 1, speed: 6.4, min: -74, max: 44, kind: 'sedan', color: 0x3b4d63 },
-    { x: -2.85, z: -12, axis: 'z', dir: 1, speed: 5.2, min: -74, max: 44, kind: 'rickshaw', color: 0x1c6939 },
-    { x: 2.85, z: 18, axis: 'z', dir: -1, speed: 7.0, min: -74, max: 44, kind: 'hatch', color: 0xa63a35 },
-    { x: -34.2, z: -42, axis: 'z', dir: 1, speed: 6.0, min: -66, max: 36, kind: 'hatch', color: 0xc2b8a3 },
-    { x: 34.2, z: 16, axis: 'z', dir: -1, speed: 6.5, min: -66, max: 36, kind: 'sedan', color: 0x22384f },
-    { x: -30, z: 14.0, axis: 'x', dir: 1, speed: 6.2, min: -74, max: 74, kind: 'sedan', color: 0x6b2528 },
-    { x: 30, z: -46.0, axis: 'x', dir: -1, speed: 5.8, min: -74, max: 74, kind: 'rickshaw', color: 0x1c6939 },
-    // Outer GTA Ring Highway Traffic (all with visible seated NPC drivers!)
-    { x: -72, z: -55, axis: 'z', dir: 1, speed: 8.2, min: -74, max: 52, kind: 'sedan', color: 0x2a455e },
-    { x: 72, z: 32, axis: 'z', dir: -1, speed: 7.8, min: -74, max: 52, kind: 'hatch', color: 0xc2b8a3 },
-    { x: -42, z: -74, axis: 'x', dir: 1, speed: 8.5, min: -74, max: 74, kind: 'sedan', color: 0x7a2b2b },
-    { x: 40, z: 50, axis: 'x', dir: -1, speed: 7.2, min: -74, max: 74, kind: 'hatch', color: 0x3b6149 },
-    { x: -20, z: -18, axis: 'x', dir: 1, speed: 6.4, min: -74, max: 74, kind: 'rickshaw', color: 0x1c6939 },
+    // Central Boulevard
+    { x: -2.85, z: -48, axis: 'z', dir: 1, speed: 6.6, min: -74, max: 44, modelId: 'sedan_car', pose: 'car' },
+    { x: -2.85, z: -12, axis: 'z', dir: 1, speed: 5.8, min: -74, max: 44, modelId: 'taxi', pose: 'rickshaw' },
+    { x: 2.85, z: 18, axis: 'z', dir: -1, speed: 7.4, min: -74, max: 44, modelId: 'nissan_gtr', pose: 'car' },
+    { x: -4.2, z: 8, axis: 'z', dir: 1, speed: 6.8, min: -74, max: 44, modelId: 'ybr_125', pose: 'bike' },
+    // West & East Avenues
+    { x: -34.2, z: -42, axis: 'z', dir: 1, speed: 6.2, min: -66, max: 36, modelId: 'hatchback', pose: 'car' },
+    { x: 34.2, z: 16, axis: 'z', dir: -1, speed: 6.7, min: -66, max: 36, modelId: 'range_rover', pose: 'car' },
+    { x: 37.8, z: -32, axis: 'z', dir: 1, speed: 6.4, min: -66, max: 36, modelId: 'honda_70', pose: 'bike' },
+    // Cross-Avenues
+    { x: -30, z: 14.0, axis: 'x', dir: 1, speed: 6.4, min: -74, max: 74, modelId: 'suv', pose: 'car' },
+    { x: 30, z: -46.0, axis: 'x', dir: -1, speed: 6.1, min: -74, max: 74, modelId: 'taxi', pose: 'rickshaw' },
+    { x: -20, z: -18, axis: 'x', dir: 1, speed: 6.3, min: -74, max: 74, modelId: 'extra_car', pose: 'car' },
+    // Outer GTA Ring Highway (Buses, Dodge Charger, Cars & Bikes!)
+    { x: -72, z: -55, axis: 'z', dir: 1, speed: 5.2, min: -74, max: 52, modelId: 'bus', pose: 'bus' },
+    { x: 72, z: 32, axis: 'z', dir: -1, speed: 8.2, min: -74, max: 52, modelId: 'dodge_charger', pose: 'car' },
+    { x: -42, z: -74, axis: 'x', dir: 1, speed: 5.4, min: -74, max: 74, modelId: 'bus', pose: 'bus' },
+    { x: 40, z: 50, axis: 'x', dir: -1, speed: 7.4, min: -74, max: 74, modelId: 'sedan_car', pose: 'car' },
+    { x: -8, z: 50, axis: 'x', dir: 1, speed: 6.8, min: -74, max: 74, modelId: 'taxi', pose: 'rickshaw' },
   ];
   const driverColors = ['#3c4046', '#566b7d', '#dcd6c8', '#6c2e32', '#5f6b56', '#26384d', '#b8a48b'];
   trafficSpecs.forEach((ts, idx) => {
-    const mesh = ts.kind === 'rickshaw' ? buildAutoRickshaw(mats) : buildCar(mats, ts.color, ts.kind);
+    const mesh = buildVehicleById(ts.modelId);
     mesh.position.set(ts.x, 0, ts.z);
     if (ts.axis === 'z') mesh.rotation.y = ts.dir > 0 ? 0 : Math.PI;
     else mesh.rotation.y = ts.dir > 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
-    const pose: 'car' | 'rickshaw' = ts.kind === 'rickshaw' ? 'rickshaw' : 'car';
     const driver = createPakistaniCharacter({
       textures,
       outfit: { id: `cd_${idx}`, label: '', kameez: driverColors[idx % driverColors.length], shalwar: '#30343b', trim: '#25282e' },
@@ -1534,12 +1590,17 @@ export function buildCityWorld(
       isNpc: true,
       scale: 0.94,
     });
-    if (pose === 'rickshaw') driver.root.position.set(0, 0.68, 0.2);
-    else driver.root.position.set(-0.34, 0.42, -0.08);
-    driver.updatePose(pose, 0.016, idx * 0.7, 0);
+    if (ts.pose === 'bike') {
+      driver.root.position.set(0, 0.72, -0.24);
+      driver.root.visible = true;
+    } else {
+      // Hide NPC driver inside enclosed GLB cars/taxi/bus so heads never poke through roofs!
+      driver.root.visible = false;
+    }
+    driver.root.userData.keepOnGlbSwap = true;
     mesh.add(driver.root);
     group.add(mesh);
-    movingTraffic.push({ mesh, driver, pose, axis: ts.axis, dir: ts.dir, speed: ts.speed, minZ: ts.min, maxZ: ts.max });
+    movingTraffic.push({ mesh, driver, pose: ts.pose, axis: ts.axis, dir: ts.dir, speed: ts.speed, minZ: ts.min, maxZ: ts.max });
   });
 
   // --- Crisp Ground Interaction Rings Outside Every City Business & Home ---
@@ -1619,10 +1680,9 @@ export function buildCityWorld(
     getDynamicObstacles: () => {
       const list: Array<{ x: number; z: number; rx: number; rz: number }> = [];
       for (const tc of movingTraffic) {
-        const isRick = tc.pose === 'rickshaw';
         const alongX = tc.axis === 'x';
-        const halfLen = isRick ? 1.4 : 2.15;
-        const halfWid = isRick ? 0.85 : 1.0;
+        const halfLen = tc.pose === 'bus' ? 4.2 : tc.pose === 'bike' ? 1.05 : tc.pose === 'rickshaw' ? 2.1 : 2.25;
+        const halfWid = tc.pose === 'bus' ? 1.28 : tc.pose === 'bike' ? 0.52 : 1.02;
         list.push({
           x: tc.mesh.position.x,
           z: tc.mesh.position.z,
@@ -1647,7 +1707,7 @@ export function buildCityWorld(
           if (tc.dir > 0 && tc.mesh.position.z > tc.maxZ) tc.mesh.position.z = tc.minZ;
           if (tc.dir < 0 && tc.mesh.position.z < tc.minZ) tc.mesh.position.z = tc.maxZ;
         }
-        tc.driver.updatePose(tc.pose, delta, elapsed, 0);
+        tc.driver.updatePose(tc.pose === 'bus' ? 'car' : tc.pose, delta, elapsed, 0);
       }
       for (const p of pedestrians) {
         if (p.speed > 0) {

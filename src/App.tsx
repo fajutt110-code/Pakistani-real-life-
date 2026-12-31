@@ -85,11 +85,14 @@ import {
   writeSaveState,
 } from './game/gameState';
 import { JOB_ROUTE_PLANS, JobWaypointStep } from './game/jobTasks';
+import { getModelFlipOverrides, resolveAllVehicleModels } from './game/modelLoader';
 import { EnvironmentId, QualityMode, TimeOfDay, WeatherMode } from './game/types';
+import { GLB_VEHICLE_SPECS, VehicleCategory } from './game/vehicleCatalog';
 import { usePWAInstall } from './hooks/usePWAInstall';
 
 type ActiveModal =
   | null
+  | { type: 'vehicle_select' }
   | { type: 'shop'; title: string; shopType: ShopCategory }
   | { type: 'farm' }
   | { type: 'farm_plot'; plotIndex: number }
@@ -178,6 +181,9 @@ export default function App() {
   const [driveButtons, setDriveButtons] = useState({ left: false, right: false, throttle: false, brake: false });
   const [selectedCropId, setSelectedCropId] = useState<string>(saveRef.current.farmCrop || 'wheat');
   const [showroomTab, setShowroomTab] = useState<'vehicles' | 'business'>('vehicles');
+  const [vehicleFilter, setVehicleFilter] = useState<'All' | VehicleCategory>('All');
+  const [vehicleModelsMap, setVehicleModelsMap] = useState<Record<string, string | null>>({});
+  const [flippedModels, setFlippedModels] = useState<Record<string, boolean>>(() => getModelFlipOverrides());
   const [activeJob, setActiveJob] = useState<{
     jobId: string;
     title: string;
@@ -289,6 +295,19 @@ export default function App() {
       );
     });
   }, [save.farmPlots]);
+
+  // Refresh discovered GLB files from /models/manifest.json on mount & when opening Car Select
+  useEffect(() => {
+    let active = true;
+    resolveAllVehicleModels()
+      .then((map) => {
+        if (active) setVehicleModelsMap(map);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [modal?.type]);
 
   // Sync active GPS map waypoint to the 3D ground chevron arrow trail!
   useEffect(() => {
@@ -1490,12 +1509,15 @@ export default function App() {
     });
     if (env === plan.env) {
       if (plan.assignVehicleType) {
-        const assigned = engineRef.current?.assignJobVehicle(plan.assignVehicleType);
+        const assigned = engineRef.current?.assignJobVehicle(plan.assignVehicleType, plan.assignVehicleId);
         if (assigned) {
+          const isTaxi = plan.assignVehicleId === 'taxi' || plan.assignVehicleType === 'rickshaw';
           showToast(
-            plan.assignVehicleType === 'rickshaw'
-              ? `Taxi/Rickshaw mil gayi! ${plan.steps[0].instruction}`
-              : `Delivery Bike mil gayi! ${plan.steps[0].instruction}`,
+            isTaxi
+              ? `Taxi mil gayi! ${plan.steps[0].instruction}`
+              : plan.assignVehicleId === 'ybr_125'
+              ? `YBR 125 Bike mil gayi! ${plan.steps[0].instruction}`
+              : `Honda 70 Bike mil gayi! ${plan.steps[0].instruction}`,
           );
           engineRef.current?.setWaypoint(plan.steps[0].x, plan.steps[0].z);
           return;
@@ -2214,6 +2236,14 @@ export default function App() {
       <div className="pointer-events-auto absolute top-2.5 right-2.5 z-20 flex items-start gap-2">
         <div className="flex items-center gap-1.5">
           <button
+            onClick={() => setModal({ type: 'vehicle_select' })}
+            title="Select Vehicle (13 GLB Cars & Bikes)"
+            className="hud-surface hud-button flex h-8 items-center gap-1 rounded-md border border-amber-300/45 bg-amber-500/20 px-2 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/35"
+          >
+            <Car className="h-4 w-4" />
+            <span className="hidden sm:inline">Cars</span>
+          </button>
+          <button
             onClick={() => setModal({ type: 'missions' })}
             title="Missions & Big Rewards"
             className="hud-surface hud-button relative flex h-8 w-8 items-center justify-center rounded-md text-amber-300 hover:text-amber-200"
@@ -2476,7 +2506,19 @@ export default function App() {
       )}
 
       {hud.mode === 'vehicle' && (
-        <div className="pointer-events-auto absolute right-3 bottom-3 z-20 flex flex-col items-end gap-2">
+        <div className="pointer-events-auto absolute right-3 bottom-3 z-20 flex flex-col items-end gap-1.5">
+          {hud.vehicleName && (
+            <div className="hud-surface flex items-center gap-1.5 rounded-md border border-amber-300/40 px-2.5 py-0.5 text-[11px] font-semibold text-amber-200">
+              <Car className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+              <span className="max-w-[160px] truncate">{hud.vehicleName}</span>
+              <button
+                onClick={() => setModal({ type: 'vehicle_select' })}
+                className="ml-1 rounded bg-white/10 px-1.5 py-0.5 text-[9px] font-semibold text-stone-100 hover:bg-white/20"
+              >
+                Switch
+              </button>
+            </div>
+          )}
           <div className="hud-surface flex items-center gap-3 rounded-md px-2.5 py-1 text-xs tabular-nums">
             <span className="font-semibold text-stone-100">
               {hud.speedKmh} <span className="text-[10px] font-normal text-stone-400">km/h</span>
@@ -3012,16 +3054,25 @@ export default function App() {
                   Showroom Business
                 </button>
               </div>
-              <button
-                onClick={() => {
-                  handleCallMyBike();
-                  setModal(null);
-                }}
-                className="flex items-center gap-1 rounded bg-amber-500 px-2 py-1 text-[10px] font-semibold text-stone-950 hover:bg-amber-400"
-              >
-                <Bike className="h-3 w-3" />
-                Call My Bike
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  onClick={() => setModal({ type: 'vehicle_select' })}
+                  className="flex items-center gap-1 rounded bg-sky-600 px-2 py-1 text-[10px] font-semibold text-white hover:bg-sky-500"
+                >
+                  <Car className="h-3 w-3" />
+                  All 13 Cars
+                </button>
+                <button
+                  onClick={() => {
+                    handleCallMyBike();
+                    setModal(null);
+                  }}
+                  className="flex items-center gap-1 rounded bg-amber-500 px-2 py-1 text-[10px] font-semibold text-stone-950 hover:bg-amber-400"
+                >
+                  <Bike className="h-3 w-3" />
+                  Call My Bike
+                </button>
+              </div>
             </div>
 
             {showroomTab === 'vehicles' ? (
@@ -3223,8 +3274,15 @@ export default function App() {
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {NEW_CAR_MARKET.map((spec, idx) => (
                 <div key={spec.name} className="flex items-center justify-between rounded-md border border-white/10 bg-white/[0.04] p-2.5">
-                  <div>
-                    <div className="font-semibold text-white">{spec.name}</div>
+                  <div className="min-w-0 pr-2">
+                    <div className="flex items-center gap-1.5">
+                      <span className="truncate font-semibold text-white">{spec.name}</span>
+                      {spec.modelId && vehicleModelsMap[spec.modelId] && (
+                        <span className="shrink-0 rounded bg-emerald-500/20 px-1 py-0.5 text-[8px] font-bold text-emerald-300">
+                          GLB
+                        </span>
+                      )}
+                    </div>
                     <div className="text-[10px] text-emerald-300">
                       100% New · Est. Showroom Sale {formatRs(Math.round(spec.buyPrice * 1.45))}
                     </div>
@@ -3252,8 +3310,15 @@ export default function App() {
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {USED_CAR_AUCTION.map((spec, idx) => (
                 <div key={spec.name} className="flex items-center justify-between rounded-md border border-white/10 bg-white/[0.04] p-2.5">
-                  <div>
-                    <div className="font-semibold text-white">{spec.name}</div>
+                  <div className="min-w-0 pr-2">
+                    <div className="flex items-center gap-1.5">
+                      <span className="truncate font-semibold text-white">{spec.name}</span>
+                      {spec.modelId && vehicleModelsMap[spec.modelId] && (
+                        <span className="shrink-0 rounded bg-emerald-500/20 px-1 py-0.5 text-[8px] font-bold text-emerald-300">
+                          GLB
+                        </span>
+                      )}
+                    </div>
                     <div className="text-[10px] text-amber-300">
                       Cond {spec.condition}% · After Repair 2× Sale: {formatRs(spec.buyPrice * 2)}
                     </div>
@@ -4778,6 +4843,125 @@ export default function App() {
                   </div>
                 </div>
               )}
+            </div>
+          </ModalShell>
+        );
+      })()}
+      {/* === MODAL: DEDICATED 13 GLB VEHICLE / CAR SELECT SCREEN === */}
+      {modal?.type === 'vehicle_select' && (() => {
+        const categories: Array<'All' | VehicleCategory> = ['All', 'Bikes', 'Cars', 'SUV', 'Sports', 'Heavy'];
+        const foundCount = GLB_VEHICLE_SPECS.filter((v) => Boolean(vehicleModelsMap[v.id])).length;
+        const filtered =
+          vehicleFilter === 'All'
+            ? GLB_VEHICLE_SPECS
+            : GLB_VEHICLE_SPECS.filter((v) => v.category === vehicleFilter);
+        return (
+          <ModalShell
+            title={`Car & Bike Select (${foundCount}/${GLB_VEHICLE_SPECS.length} GLB)`}
+            cash={save.cash}
+            icon={Car}
+            onClose={() => setModal(null)}
+          >
+            <div className="space-y-2.5 text-xs">
+              <div className="flex flex-wrap items-center gap-1 border-b border-white/10 pb-2">
+                {categories.map((cat) => (
+                  <button
+                    key={cat}
+                    onClick={() => setVehicleFilter(cat)}
+                    className={`rounded px-2 py-1 text-[10px] font-semibold transition ${
+                      vehicleFilter === cat
+                        ? 'bg-amber-500 text-stone-950'
+                        : 'bg-white/10 text-stone-200 hover:bg-white/15'
+                    }`}
+                  >
+                    {cat}
+                  </button>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {filtered.map((v) => {
+                  const matchedFile = vehicleModelsMap[v.id] ?? null;
+                  const isActive = hud.mode === 'vehicle' && hud.vehicleId === v.id;
+                  const isFlipped = Boolean(flippedModels[v.id]);
+                  const topKmh = Math.round(v.maxSpeed * 5.5);
+                  return (
+                    <div
+                      key={v.id}
+                      className={`flex flex-col justify-between gap-2 rounded-md border p-2.5 ${
+                        isActive
+                          ? 'border-amber-400 bg-amber-500/15'
+                          : 'border-white/10 bg-white/[0.04]'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="truncate font-semibold text-white">{v.name}</span>
+                            {isActive && (
+                              <span className="shrink-0 rounded bg-amber-400 px-1 py-0.5 text-[8px] font-bold text-stone-950">
+                                DRIVING
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[10px] text-stone-400">
+                            {v.category} · {topKmh} km/h
+                          </div>
+                          <div
+                            className={`mt-0.5 truncate text-[9px] font-medium ${
+                              matchedFile ? 'text-emerald-300' : 'text-amber-300/85'
+                            }`}
+                            title={matchedFile ? `/models/${matchedFile}` : 'Place GLB in public/models/'}
+                          >
+                            {matchedFile ? `GLB ✓ ${matchedFile}` : 'Path: /models/ (file pending)'}
+                          </div>
+                        </div>
+                        <span className="shrink-0 rounded bg-white/10 px-1.5 py-0.5 text-[9px] font-semibold text-stone-200">
+                          {v.category}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          onClick={() => {
+                            const spawned = engineRef.current?.selectVehicle(v.id);
+                            if (spawned) {
+                              setModal(null);
+                              showToast(`${v.name} ready!`);
+                            }
+                          }}
+                          className="flex flex-1 items-center justify-center gap-1 rounded bg-emerald-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-emerald-500"
+                        >
+                          <Car className="h-3.5 w-3.5" />
+                          {isActive ? 'Respawn' : 'Drive Now'}
+                        </button>
+                        <button
+                          onClick={() => {
+                            const nextFlip = engineRef.current?.flipVehicleModel(v.id) ?? false;
+                            setFlippedModels((prev) => ({ ...prev, [v.id]: nextFlip }));
+                            showToast(
+                              nextFlip ? `${v.name} rotated 180°` : `${v.name} default angle restored`,
+                            );
+                          }}
+                          title="Flip GLB direction 180° if backwards"
+                          className={`flex items-center gap-1 rounded border px-2 py-1.5 text-[10px] font-semibold ${
+                            isFlipped
+                              ? 'border-amber-400/70 bg-amber-500/25 text-amber-200'
+                              : 'border-white/15 bg-white/5 text-stone-200 hover:bg-white/15'
+                          }`}
+                        >
+                          <RotateCcw className="h-3 w-3" />
+                          180°
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="rounded border border-white/10 bg-white/[0.03] px-2.5 py-1.5 text-[10px] text-stone-300">
+                All 13 vehicles load strictly from <span className="font-mono text-amber-200">/models/</span>. Agar koi gaari ulti nazar aaye to uske card par <span className="font-semibold text-white">180°</span> dabayein.
+              </div>
             </div>
           </ModalShell>
         );

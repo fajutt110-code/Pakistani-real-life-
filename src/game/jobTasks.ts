@@ -18,6 +18,8 @@ export interface JobRoutePlan {
   env: EnvironmentId;
   /** Optional vehicle auto-assigned when accepting this real-life job */
   assignVehicleType?: 'bike' | 'rickshaw' | 'car' | 'tractor';
+  /** Optional exact GLB vehicle ID from vehicleCatalog.ts (e.g. 'taxi', 'ybr_125', 'honda_70') */
+  assignVehicleId?: string;
   steps: JobWaypointStep[];
 }
 
@@ -61,6 +63,7 @@ export const JOB_ROUTE_PLANS: Record<string, JobRoutePlan> = {
     jobId: 'post_rider',
     env: 'village',
     assignVehicleType: 'bike',
+    assignVehicleId: 'ybr_125',
     steps: [
       { id: 'pr1', label: 'Dak Pickup', instruction: 'Bike par Masjid chowk se khat & parcel uthayein', x: 16, z: -26, radius: 4.5, farePkr: 250, doneToast: 'Dak bag loaded on bike! (+Rs. 250)' },
       { id: 'pr2', label: 'Drop: BHU Clinic', instruction: 'Govt. BHU Clinic ko parcel deliver karein', x: 28, z: -37.2, radius: 4.8, farePkr: 450, doneToast: 'Clinic parcel delivered! (+Rs. 450)' },
@@ -104,8 +107,9 @@ export const JOB_ROUTE_PLANS: Record<string, JobRoutePlan> = {
     jobId: 'delivery_rider',
     env: 'city',
     assignVehicleType: 'bike',
+    assignVehicleId: 'honda_70',
     steps: [
-      { id: 'dr1', label: 'Pickup: Burger Hub', instruction: 'Bike par Burger Hub se order pickup karein', x: -13.6, z: 12, radius: 4.8, farePkr: 300, doneToast: 'Hot burger parcel picked up! (+Rs. 300)' },
+      { id: 'dr1', label: 'Pickup: Burger Hub', instruction: 'Honda 70 par Burger Hub se order pickup karein', x: -13.6, z: 12, radius: 4.8, farePkr: 300, doneToast: 'Hot burger parcel picked up! (+Rs. 300)' },
       { id: 'dr2', label: 'Drop: Gulberg Apt', instruction: 'Order Gulberg Apartment deliver karein', x: 36, z: 12, radius: 5.2, farePkr: 1300, doneToast: 'Order #1 delivered! (+Rs. 1,300)' },
       { id: 'dr3', label: 'Pickup: Biryani Hub', instruction: 'Bismillah Biryani se order #2 uthayein', x: 13.6, z: 12, radius: 4.8, farePkr: 300, doneToast: 'Biryani parcel picked up! (+Rs. 300)' },
       { id: 'dr4', label: 'Drop: DHA Villa', instruction: 'Order #2 DHA Luxury Villa pohnchayein', x: 36, z: -48, radius: 5.2, farePkr: 1300, doneToast: 'Delivery shift complete! (+Rs. 1,300)' },
@@ -115,8 +119,9 @@ export const JOB_ROUTE_PLANS: Record<string, JobRoutePlan> = {
     jobId: 'rickshaw_run',
     env: 'city',
     assignVehicleType: 'rickshaw',
+    assignVehicleId: 'taxi',
     steps: [
-      { id: 'rr1', label: 'Sawari #1 Pickup', instruction: 'Bus Terminal se Sawari #1 ko bithayein', x: -54, z: 53.5, radius: 5.5, farePkr: 200, doneToast: 'Sawari #1 baith gayi! Ab Hospital chalo (+Rs. 200)' },
+      { id: 'rr1', label: 'Sawari #1 Pickup', instruction: 'Taxi par Terminal se Sawari #1 ko bithayein', x: -54, z: 53.5, radius: 5.5, farePkr: 200, doneToast: 'Sawari #1 baith gayi! Ab Hospital chalo (+Rs. 200)' },
       { id: 'rr2', label: 'Drop: City Hospital', instruction: 'Sawari #1 ko City General Hospital utarein', x: 22, z: -68.5, radius: 5.8, farePkr: 1100, doneToast: 'Sawari #1 drop! (+Rs. 1,100 kiraya)' },
       { id: 'rr3', label: 'Sawari #2 Pickup', instruction: 'Gulberg Garments se Sawari #2 lein', x: 67.2, z: -2, radius: 5.5, farePkr: 200, doneToast: 'Sawari #2 baith gayi! Ab Electronics chalo (+Rs. 200)' },
       { id: 'rr4', label: 'Drop: Electronics', instruction: 'Sawari #2 ko Lahore Electronics utarein', x: -13.6, z: -2, radius: 5.5, farePkr: 1100, doneToast: 'Sawari #2 drop! (+Rs. 1,100 kiraya)' },
@@ -149,8 +154,9 @@ export const JOB_ROUTE_PLANS: Record<string, JobRoutePlan> = {
     jobId: 'vip_taxi',
     env: 'city',
     assignVehicleType: 'car',
+    assignVehicleId: 'taxi',
     steps: [
-      { id: 'vt1', label: 'VIP #1 Pickup', instruction: 'Car par Grand Central Hotel se VIP guest lein', x: 13.6, z: -50, radius: 5.5, farePkr: 250, doneToast: 'VIP #1 baith gaye! Ab DHA Villa chalo (+Rs. 250)' },
+      { id: 'vt1', label: 'VIP #1 Pickup', instruction: 'Taxi par Grand Central Hotel se VIP guest lein', x: 13.6, z: -50, radius: 5.5, farePkr: 250, doneToast: 'VIP #1 baith gaye! Ab DHA Villa chalo (+Rs. 250)' },
       { id: 'vt2', label: 'Drop: DHA Villa', instruction: 'VIP #1 ko DHA Luxury Villa utarein', x: 36, z: -48, radius: 5.5, farePkr: 1400, doneToast: 'VIP #1 drop! (+Rs. 1,400 kiraya)' },
       { id: 'vt3', label: 'VIP #2 Pickup', instruction: 'City General Hospital se VIP #2 lein', x: 22, z: -68.5, radius: 5.5, farePkr: 250, doneToast: 'VIP #2 baith gaye! Ab Super Mart chalo (+Rs. 250)' },
       { id: 'vt4', label: 'Drop: Super Mart', instruction: 'VIP #2 ko Punjab Super Mart utarein', x: 54, z: 53.5, radius: 5.8, farePkr: 1500, doneToast: 'VIP #2 drop! (+Rs. 1,500 kiraya)' },

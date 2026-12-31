@@ -17,6 +17,7 @@ import {
   buildPetrolPump,
   buildRehriCart,
   buildTractor,
+  buildVehicleById,
 } from './props';
 import { createPakistaniCharacter, HumanCharacter } from './character';
 import { ColliderBox, DrivableVehicle, InteractionZone, WorldContext } from './types';
@@ -60,7 +61,7 @@ export function buildVillageWorld(
   const movingVillageTraffic: Array<{
     mesh: THREE.Group;
     driver: ReturnType<typeof createPakistaniCharacter>;
-    pose: 'bike' | 'tractor';
+    pose: 'bike' | 'tractor' | 'car' | 'bus';
     axis: 'x' | 'z';
     dir: 1 | -1;
     speed: number;
@@ -1461,6 +1462,48 @@ export function buildVillageWorld(
   addVillageProperty(0, 32.5, 11.2, 8.4, 4.3, mats.brickRed, 'PAKKA BRICK HOUSE', 'پکا اینٹوں کا گھر', '#7a3326', false);
   addVillageProperty(24, 33.5, 13.4, 9.4, 4.6, mats.plasterWarm, 'FARMHOUSE HAVELI', 'پنجابی حویلی', '#35573c', true);
 
+  // --- Dedicated Paved Parking Bays ('P') at ALL 3 Village Houses ---
+  const vpLineMat = trackMat(new THREE.MeshBasicMaterial({ color: 0xf8fafc }));
+  const vpCurbMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.72 }));
+  const vpAsphaltMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x34383d, roughness: 0.9 }));
+  const addVillageParkingBay = (px: number, pz: number, rotY: number, parkedIds: string[]) => {
+    const bay = new THREE.Group();
+    bay.position.set(px, 0.035, pz);
+    bay.rotation.y = rotY;
+    const width = parkedIds.length > 1 ? 4.4 : 3.2;
+    const pad = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(width, 5.6)), vpAsphaltMat);
+    pad.rotation.x = -Math.PI * 0.5;
+    pad.receiveShadow = true;
+    bay.add(pad);
+    for (const sx of [-width * 0.5 + 0.14, width * 0.5 - 0.14]) {
+      const side = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.12, 5.2)), vpLineMat);
+      side.rotation.x = -Math.PI * 0.5;
+      side.position.set(sx, 0.01, 0);
+      bay.add(side);
+    }
+    const back = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(width - 0.16, 0.14)), vpLineMat);
+    back.rotation.x = -Math.PI * 0.5;
+    back.position.set(0, 0.01, -2.55);
+    bay.add(back);
+    const stop = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(width - 1.0, 0.12, 0.18)), vpCurbMat);
+    stop.position.set(0, 0.06, -2.0);
+    bay.add(stop);
+    parkedIds.forEach((vid, i) => {
+      const v = buildVehicleById(vid);
+      const offsetX = parkedIds.length === 1 ? 0 : (i === 0 ? -0.95 : 0.95);
+      v.position.set(offsetX, 0.02, 0.15);
+      bay.add(v);
+    });
+    const isAlongX = Math.abs(Math.sin(rotY)) > 0.6;
+    const rx = isAlongX ? 2.4 : width * 0.42;
+    const rz = isAlongX ? width * 0.42 : 2.4;
+    colliders.push({ minX: px - rx, maxX: px + rx, minZ: pz - rz, maxZ: pz + rz });
+    group.add(bay);
+  };
+  addVillageParkingBay(-15.2, 31.2, 0, ['ybr_125', 'bicycle']); // Apna Ghar (Open Home)
+  addVillageParkingBay(8.8, 31.4, 0, ['hatchback']);            // Pakka Brick House
+  addVillageParkingBay(33.8, 31.8, 0, ['suv']);                 // Farmhouse Haveli
+
   // --- Secondary Green Agricultural Field Patch (Visual Open-World Depth!) ---
   const westField = new THREE.Mesh(
     trackGeo(new THREE.PlaneGeometry(18, 18)),
@@ -1633,17 +1676,27 @@ export function buildVillageWorld(
   const vaBack = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(12.2, 3.8, 1.2)), mats.plasterWarm);
   vaBack.position.set(0, 1.9, -3.4);
   vAgency.add(vaBack);
-  const showBike = buildMotorcycle(mats, 0x1d4d82);
-  showBike.position.set(-3.2, 0.2, 1.2);
+  const showBike = buildVehicleById('honda_70');
+  showBike.position.set(-4.6, 0.2, 1.4);
   vAgency.add(showBike);
-  const showTractor = buildTractor(mats);
-  showTractor.position.set(2.4, 0.2, 0.6);
-  showTractor.scale.setScalar(0.85);
+  const showYbr = buildVehicleById('ybr_125');
+  showYbr.position.set(-2.4, 0.2, 1.4);
+  vAgency.add(showYbr);
+  const showTractor = buildVehicleById('tractor');
+  showTractor.position.set(1.2, 0.2, 0.6);
+  showTractor.scale.setScalar(0.82);
   vAgency.add(showTractor);
+  const showSedan = buildVehicleById('sedan_car');
+  showSedan.position.set(4.6, 0.2, 1.2);
+  showSedan.scale.setScalar(0.88);
+  vAgency.add(showSedan);
+  const showCycle = buildVehicleById('bicycle');
+  showCycle.position.set(-6.0, 0.2, 1.6);
+  vAgency.add(showCycle);
   const vaSignTex = trackTex(createSignboardTexture({
     title: 'KISAN MOTORS AGENCY',
-    urdu: 'کسان موٹرز · بائیک اور ٹریکٹر',
-    subtitle: 'BUY BIKE · RICKSHAW · TRACTOR · CAR',
+    urdu: 'کسان موٹرز · بائیک، کار اور ٹریکٹر',
+    subtitle: 'HONDA 70 · YBR 125 · CYCLE · TRACTOR · SEDAN',
     bgColor: '#1b4770',
   }));
   const vaSign = new THREE.Mesh(
@@ -1808,6 +1861,7 @@ export function buildVillageWorld(
     scale: 0.96,
   });
   tractorDriver.root.position.set(0, 1.44, -0.78);
+  tractorDriver.root.userData.keepOnGlbSwap = true;
   tractorDriver.updatePose('tractor', 0.016, 0, 0);
   villageTractorTraffic.add(tractorDriver.root);
   group.add(villageTractorTraffic);
@@ -1843,10 +1897,55 @@ export function buildVillageWorld(
     scale: 0.96,
   });
   outerTrDriverS.root.position.set(0, 1.44, -0.78);
+  outerTrDriverS.root.userData.keepOnGlbSwap = true;
   outerTrDriverS.updatePose('tractor', 0.016, 0, 0);
   outerTractorS.add(outerTrDriverS.root);
   group.add(outerTractorS);
   movingVillageTraffic.push({ mesh: outerTractorS, driver: outerTrDriverS, pose: 'tractor', axis: 'x', dir: 1, speed: 4.1, min: -74, max: 74 });
+
+  // Additional Village Road GLB Traffic: Highway Bus, Taxi, Sedan Car, Hatchback & YBR 125 Bike!
+  const extraVillageTraffic: Array<{
+    modelId: string;
+    pose: 'bike' | 'car' | 'bus';
+    x: number;
+    z: number;
+    axis: 'x' | 'z';
+    dir: 1 | -1;
+    speed: number;
+    min: number;
+    max: number;
+  }> = [
+    { modelId: 'bus', pose: 'bus', x: -18, z: -60, axis: 'x', dir: 1, speed: 5.0, min: -74, max: 74 },
+    { modelId: 'taxi', pose: 'car', x: 16, z: -4.2, axis: 'x', dir: -1, speed: 5.8, min: -74, max: 74 },
+    { modelId: 'sedan_car', pose: 'car', x: 72, z: -22, axis: 'z', dir: 1, speed: 6.8, min: -72, max: 62 },
+    { modelId: 'hatchback', pose: 'car', x: 30, z: 62, axis: 'x', dir: -1, speed: 6.4, min: -74, max: 74 },
+    { modelId: 'ybr_125', pose: 'bike', x: -72, z: 10, axis: 'z', dir: -1, speed: 6.8, min: -72, max: 62 },
+  ];
+  extraVillageTraffic.forEach((evt, idx) => {
+    const mesh = buildVehicleById(evt.modelId);
+    mesh.position.set(evt.x, 0, evt.z);
+    if (evt.axis === 'z') mesh.rotation.y = evt.dir > 0 ? 0 : Math.PI;
+    else mesh.rotation.y = evt.dir > 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
+    const drv = createPakistaniCharacter({
+      textures,
+      outfit: { id: `vext_${idx}`, label: '', kameez: '#3b4e63', shalwar: '#28303b', trim: '#1f2937' },
+      skinTint: 0xe6ccb0,
+      hasBeard: idx % 2 === 0,
+      isNpc: true,
+      scale: 0.94,
+    });
+    if (evt.pose === 'bike') {
+      drv.root.position.set(0, 0.72, -0.24);
+      drv.root.visible = true;
+    } else {
+      drv.root.visible = false;
+    }
+    drv.root.userData.keepOnGlbSwap = true;
+    drv.updatePose(evt.pose === 'bus' ? 'car' : evt.pose, 0.016, 0, 0);
+    mesh.add(drv.root);
+    group.add(mesh);
+    movingVillageTraffic.push({ mesh, driver: drv, pose: evt.pose, axis: evt.axis, dir: evt.dir, speed: evt.speed, min: evt.min, max: evt.max });
+  });
 
   // --- Crisp Ground Interaction Rings (Zero Lag!) ---
   const addSpotRing = (x: number, z: number, colorHex: number, radius = 1.35) => {
@@ -1934,17 +2033,17 @@ export function buildVillageWorld(
   // --- Drivable Village Vehicles (with EXACT seatOffset for visible rider/driver!) ---
   const vehicles: DrivableVehicle[] = [
     {
-      id: 'v_bike',
-      name: 'Honda 70cc',
+      id: 'honda_70',
+      name: 'Honda 70 Bike',
       type: 'bike',
       mesh: bike,
       x: bike.position.x,
       z: bike.position.z,
       yaw: bike.rotation.y,
       speed: 0,
-      maxSpeed: 13.8,
-      accel: 11.2,
-      turnRate: 2.35,
+      maxSpeed: 14.2,
+      accel: 11.4,
+      turnRate: 2.38,
       fuel: 82,
       heavyHorn: false,
       cameraDist: 5.0,
@@ -1952,22 +2051,22 @@ export function buildVillageWorld(
       seatOffset: { x: 0, y: 0.72, z: -0.28 },
     },
     {
-      id: 'v_tractor',
-      name: 'Punjab Tractor',
+      id: 'tractor',
+      name: 'Tractor',
       type: 'tractor',
       mesh: tractor,
       x: tractor.position.x,
       z: tractor.position.z,
       yaw: tractor.rotation.y,
       speed: 0,
-      maxSpeed: 9.2,
-      accel: 6.6,
+      maxSpeed: 9.8,
+      accel: 6.8,
       turnRate: 1.55,
       fuel: 76,
       heavyHorn: true,
       cameraDist: 7.4,
-      cameraHeight: 2.4,
-      seatOffset: { x: 0, y: 1.44, z: -0.78 },
+      cameraHeight: 2.5,
+      seatOffset: { x: 0, y: 1.38, z: -0.6 },
     },
   ];
 
@@ -2130,9 +2229,8 @@ export function buildVillageWorld(
       const list: Array<{ x: number; z: number; rx: number; rz: number }> = [];
       for (const vt of movingVillageTraffic) {
         const alongX = vt.axis === 'x';
-        const isBike = vt.pose === 'bike';
-        const halfLen = isBike ? 1.05 : 2.1;
-        const halfWid = isBike ? 0.45 : 1.05;
+        const halfLen = vt.pose === 'bus' ? 4.2 : vt.pose === 'bike' ? 1.05 : 2.18;
+        const halfWid = vt.pose === 'bus' ? 1.28 : vt.pose === 'bike' ? 0.5 : 1.05;
         list.push({
           x: vt.mesh.position.x,
           z: vt.mesh.position.z,
@@ -2174,7 +2272,7 @@ export function buildVillageWorld(
           if (vt.dir > 0 && vt.mesh.position.z > vt.max) vt.mesh.position.z = vt.min;
           if (vt.dir < 0 && vt.mesh.position.z < vt.min) vt.mesh.position.z = vt.max;
         }
-        vt.driver.updatePose(vt.pose, delta, elapsed, 0);
+        vt.driver.updatePose(vt.pose === 'bus' ? 'car' : vt.pose, delta, elapsed, 0);
       }
 
       // Active villagers walking N-S and E-W road shoulders (strictly collision-checked!)

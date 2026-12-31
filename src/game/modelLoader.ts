@@ -1,43 +1,147 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-
-export interface GlbAttachOptions {
-  /** Candidate URLs under /models/ checked in order (spaces are safely URL-encoded). */
-  urls: string[];
-  /** Desired length along the forward Z axis after scaling. */
-  targetLength: number;
-  /** Optional Y rotation (radians) to face forward (+Z). */
-  yawOffset?: number;
-  /** Optional vertical fine-tune (meters) after bottom-centering at y = 0. */
-  yOffset?: number;
-  /** Optional max width clamp factor relative to targetLength. */
-  castShadow?: boolean;
-}
+import { GLB_VEHICLE_SPECS, getGlbVehicleSpec } from './vehicleCatalog';
 
 const loader = new GLTFLoader();
 const templateCache = new Map<string, Promise<THREE.Group | null>>();
+let manifestPromise: Promise<string[]> | null = null;
+let cachedManifest: string[] | null = null;
+let matchedMapCache: Record<string, string | null> | null = null;
 
-function encodeModelUrl(rawPath: string): string {
-  return rawPath
-    .split('/')
-    .map((part, idx) => (idx === 0 ? part : encodeURIComponent(decodeURIComponent(part))))
-    .join('/');
+const FLIP_STORAGE_KEY = 'pak_life_sim_model_flip_v1';
+
+export function getModelFlipOverrides(): Record<string, boolean> {
+  try {
+    const raw = window.localStorage.getItem(FLIP_STORAGE_KEY);
+    return raw ? (JSON.parse(raw) as Record<string, boolean>) : {};
+  } catch {
+    return {};
+  }
 }
 
-async function fetchGlbTemplate(rawUrl: string): Promise<THREE.Group | null> {
-  const url = encodeModelUrl(rawUrl);
+export function toggleModelFlipOverride(vehicleId: string): boolean {
+  const map = getModelFlipOverrides();
+  const next = !map[vehicleId];
+  map[vehicleId] = next;
   try {
-    // Guard against Vite/Capacitor SPA fallback returning index.html (200 OK text/html) for missing files.
+    window.localStorage.setItem(FLIP_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage quota errors
+  }
+  return next;
+}
+
+export function getEffectiveYawOffset(vehicleId: string): number {
+  const spec = getGlbVehicleSpec(vehicleId);
+  const flipped = Boolean(getModelFlipOverrides()[vehicleId]);
+  return spec.defaultYawOffset + (flipped ? Math.PI : 0);
+}
+
+function encodeModelUrl(filename: string): string {
+  return `/models/${encodeURIComponent(filename)}`;
+}
+
+/**
+ * Loads the auto-generated /models/manifest.json listing every exact .glb filename inside public/models/.
+ * Works 100% offline in both Capacitor Android APK and installed PWA!
+ */
+export async function loadVehicleManifest(): Promise<string[]> {
+  if (cachedManifest) return cachedManifest;
+  if (!manifestPromise) {
+    manifestPromise = (async () => {
+      try {
+        const res = await fetch('/models/manifest.json', { cache: 'no-cache' });
+        if (res.ok) {
+          const ctype = (res.headers.get('content-type') || '').toLowerCase();
+          if (!ctype.includes('text/html')) {
+            const data = (await res.json()) as { files?: unknown };
+            if (Array.isArray(data.files)) {
+              cachedManifest = data.files.filter((x): x is string => typeof x === 'string' && /\.glb$/i.test(x));
+              return cachedManifest;
+            }
+          }
+        }
+      } catch {
+        // Fallback below
+      }
+      // Fallback: known direct filenames already checked in repo
+      cachedManifest = ['Motorcycle by Poly by Google - dse64pqMKAR.glb'];
+      return cachedManifest;
+    })();
+  }
+  return manifestPromise;
+}
+
+/**
+ * Matches each of the 13 vehicle IDs to its exact .glb filename in /models/manifest.json.
+ * Specific multi-word matches claim files first so generic patterns (like "car") never steal "Car Hatchback".
+ */
+export async function resolveAllVehicleModels(): Promise<Record<string, string | null>> {
+  if (matchedMapCache) return matchedMapCache;
+  const files = await loadVehicleManifest();
+  const normalized = files.map((file) => ({ file, low: file.toLowerCase() }));
+  const result: Record<string, string | null> = {};
+  const claimed = new Set<string>();
+
+  // Assign from most specific vehicle IDs first so "extra_car" ("car") runs last
+  const matchOrder = [
+    'ybr_125',
+    'honda_70',
+    'bicycle',
+    'tractor',
+    'nissan_gtr',
+    'range_rover',
+    'dodge_charger',
+    'hatchback',
+    'suv',
+    'sedan_car',
+    'bus',
+    'taxi',
+    'extra_car',
+  ];
+
+  // Pass 1: exact & specific pattern matching on unclaimed files
+  for (const vid of matchOrder) {
+    const spec = GLB_VEHICLE_SPECS.find((s) => s.id === vid);
+    if (!spec) continue;
+    let found: string | null = null;
+    for (const pattern of spec.matchPatterns) {
+      const p = pattern.toLowerCase();
+      const hit = normalized.find((item) => !claimed.has(item.file) && item.low.includes(p));
+      if (hit) {
+        found = hit.file;
+        break;
+      }
+    }
+    if (found) {
+      result[vid] = found;
+      claimed.add(found);
+    } else {
+      result[vid] = null;
+    }
+  }
+
+  matchedMapCache = result;
+  return result;
+}
+
+export async function getMatchedFilename(vehicleId: string): Promise<string | null> {
+  const map = await resolveAllVehicleModels();
+  return map[vehicleId] ?? null;
+}
+
+async function fetchGlbTemplateByFilename(filename: string): Promise<THREE.Group | null> {
+  const url = encodeModelUrl(filename);
+  try {
     const res = await fetch(url, { method: 'GET', cache: 'default' });
     if (!res.ok) return null;
     const ctype = (res.headers.get('content-type') || '').toLowerCase();
     if (ctype.includes('text/html')) return null;
 
     const buf = await res.arrayBuffer();
-    // Valid GLB files start with ASCII magic bytes "glTF" (0x46546C67).
     if (buf.byteLength < 12) return null;
     const magic = new DataView(buf).getUint32(0, true);
-    if (magic !== 0x46546c67) return null;
+    if (magic !== 0x46546c67) return null; // "glTF" magic header
 
     return await new Promise<THREE.Group | null>((resolve) => {
       loader.parse(
@@ -65,92 +169,143 @@ async function fetchGlbTemplate(rawUrl: string): Promise<THREE.Group | null> {
   }
 }
 
-function getCachedTemplate(rawUrl: string): Promise<THREE.Group | null> {
-  let promise = templateCache.get(rawUrl);
+function getCachedTemplate(filename: string): Promise<THREE.Group | null> {
+  let promise = templateCache.get(filename);
   if (!promise) {
-    promise = fetchGlbTemplate(rawUrl);
-    templateCache.set(rawUrl, promise);
+    promise = fetchGlbTemplateByFilename(filename);
+    templateCache.set(filename, promise);
   }
   return promise;
 }
 
+function disposeNonProtectedChildren(group: THREE.Group): void {
+  const toRemove: THREE.Object3D[] = [];
+  for (const child of group.children) {
+    if (!child.userData.keepOnGlbSwap) {
+      toRemove.push(child);
+    }
+  }
+  for (const child of toRemove) {
+    group.remove(child);
+    if (child instanceof THREE.Mesh) {
+      child.geometry.dispose();
+    }
+  }
+}
+
+function mountNormalizedTemplate(
+  targetGroup: THREE.Group,
+  template: THREE.Group,
+  vehicleId: string,
+): void {
+  const spec = getGlbVehicleSpec(vehicleId);
+  const wrapper = new THREE.Group();
+  const instance = template.clone(true);
+
+  instance.traverse((obj) => {
+    if (obj instanceof THREE.Mesh) {
+      obj.castShadow = true;
+      obj.receiveShadow = true;
+    }
+  });
+
+  // Orient longest horizontal axis along Z (forward) and apply default + user flip offset
+  const rawBox = new THREE.Box3().setFromObject(instance);
+  const rawSize = new THREE.Vector3();
+  rawBox.getSize(rawSize);
+  const maxHoriz = Math.max(rawSize.x, rawSize.z);
+  if (maxHoriz <= 0.0001) return;
+
+  const autoYaw = rawSize.x > rawSize.z * 1.15 ? Math.PI * 0.5 : 0;
+  instance.rotation.y = autoYaw + getEffectiveYawOffset(vehicleId);
+  instance.updateMatrixWorld(true);
+
+  const orientedBox = new THREE.Box3().setFromObject(instance);
+  const orientedSize = new THREE.Vector3();
+  orientedBox.getSize(orientedSize);
+
+  const scale = spec.targetLength / Math.max(0.0001, orientedSize.z);
+  instance.scale.multiplyScalar(scale);
+  instance.updateMatrixWorld(true);
+
+  const finalBox = new THREE.Box3().setFromObject(instance);
+  const finalCenter = new THREE.Vector3();
+  finalBox.getCenter(finalCenter);
+  instance.position.set(
+    instance.position.x - finalCenter.x,
+    instance.position.y - finalBox.min.y + spec.yOffset,
+    instance.position.z - finalCenter.z,
+  );
+
+  wrapper.add(instance);
+  wrapper.userData.isGlbModel = true;
+  wrapper.userData.vehicleId = vehicleId;
+
+  disposeNonProtectedChildren(targetGroup);
+  targetGroup.add(wrapper);
+  targetGroup.userData.glbLoaded = true;
+  targetGroup.userData.glbVehicleId = vehicleId;
+}
+
 /**
- * Loads the first valid .glb model from `opts.urls`, normalizes its scale so its
- * longest horizontal dimension matches `targetLength`, aligns it along the Z axis,
- * sits its bottom flush on y = 0, and replaces the procedural fallback children of `targetGroup`.
- *
- * If no .glb file exists yet (e.g. before uploading to public/models/), the procedural
- * fallback stays untouched with zero console errors.
+ * Re-applies the 180° flip override immediately on all active instances of `vehicleId`
+ * in the current scene without reloading the APK.
  */
-export function tryReplaceWithGlbModel(targetGroup: THREE.Group, opts: GlbAttachOptions): void {
-  const { urls, targetLength, yawOffset = 0, yOffset = 0, castShadow = true } = opts;
+export function reapplyVehicleFlip(root: THREE.Object3D, vehicleId: string): void {
+  const newOffset = getEffectiveYawOffset(vehicleId);
+  root.traverse((obj) => {
+    if (obj instanceof THREE.Group && obj.userData.isGlbModel && obj.userData.vehicleId === vehicleId) {
+      const instance = obj.children[0];
+      if (!instance) return;
+      // Rotate relative to current yaw by 180deg (clean instant flip!)
+      instance.rotation.y += Math.PI;
+      instance.updateMatrixWorld(true);
+      const spec = getGlbVehicleSpec(vehicleId);
+      const box = new THREE.Box3().setFromObject(instance);
+      const center = new THREE.Vector3();
+      box.getCenter(center);
+      instance.position.set(
+        instance.position.x - center.x,
+        instance.position.y - box.min.y + spec.yOffset,
+        instance.position.z - center.z,
+      );
+      obj.userData.yawApplied = newOffset;
+    }
+  });
+}
+
+/**
+ * Creates a clean GLB-only vehicle group (NO dummy procedural box/car fallback!).
+ * Displays only a subtle ground contact shadow until the .glb file finishes loading from /models/.
+ */
+export function createGlbVehicleGroup(vehicleId: string): THREE.Group {
+  const spec = getGlbVehicleSpec(vehicleId);
+  const g = new THREE.Group();
+  g.userData.glbVehicleId = vehicleId;
+
+  // Lightweight ground contact disc shown briefly while the GLB parses (zero dummy vehicle geometry!)
+  const discW = spec.physicsType === 'bike' ? 0.65 : spec.id === 'bus' ? 2.4 : 1.75;
+  const discL = spec.targetLength * 0.92;
+  const shadowDisc = new THREE.Mesh(
+    new THREE.PlaneGeometry(discW, discL),
+    new THREE.MeshBasicMaterial({
+      color: 0x000000,
+      transparent: true,
+      opacity: 0.22,
+      depthWrite: false,
+    }),
+  );
+  shadowDisc.rotation.x = -Math.PI * 0.5;
+  shadowDisc.position.y = 0.03;
+  g.add(shadowDisc);
 
   void (async () => {
-    for (const url of urls) {
-      const template = await getCachedTemplate(url);
-      if (!template) continue;
-
-      const wrapper = new THREE.Group();
-      const instance = template.clone(true);
-
-      instance.traverse((obj) => {
-        if (obj instanceof THREE.Mesh) {
-          obj.castShadow = castShadow;
-          obj.receiveShadow = true;
-        }
-      });
-
-      // Compute raw bounding box to orient longest horizontal side along Z (forward).
-      const rawBox = new THREE.Box3().setFromObject(instance);
-      const rawSize = new THREE.Vector3();
-      rawBox.getSize(rawSize);
-      const horizontalMax = Math.max(rawSize.x, rawSize.z);
-      if (horizontalMax <= 0.0001) return;
-
-      // Auto-rotate 90deg if the source model was exported facing along X instead of Z.
-      const autoYaw = rawSize.x > rawSize.z * 1.15 ? Math.PI * 0.5 : 0;
-      instance.rotation.y = autoYaw + yawOffset;
-      instance.updateMatrixWorld(true);
-
-      const orientedBox = new THREE.Box3().setFromObject(instance);
-      const orientedSize = new THREE.Vector3();
-      const orientedCenter = new THREE.Vector3();
-      orientedBox.getSize(orientedSize);
-      orientedBox.getCenter(orientedCenter);
-
-      const scale = targetLength / Math.max(0.0001, orientedSize.z);
-      instance.scale.multiplyScalar(scale);
-      instance.updateMatrixWorld(true);
-
-      const finalBox = new THREE.Box3().setFromObject(instance);
-      const finalCenter = new THREE.Vector3();
-      finalBox.getCenter(finalCenter);
-      instance.position.set(
-        instance.position.x - finalCenter.x,
-        instance.position.y - finalBox.min.y + yOffset,
-        instance.position.z - finalCenter.z,
-      );
-
-      wrapper.add(instance);
-      wrapper.userData.isGlbModel = true;
-
-      // Remove procedural fallback meshes while preserving any attached rider child (hero/NPC).
-      const toRemove: THREE.Object3D[] = [];
-      for (const child of targetGroup.children) {
-        if (!child.userData.keepOnGlbSwap) {
-          toRemove.push(child);
-        }
-      }
-      for (const child of toRemove) {
-        targetGroup.remove(child);
-        if (child instanceof THREE.Mesh) {
-          child.geometry.dispose();
-        }
-      }
-
-      targetGroup.add(wrapper);
-      targetGroup.userData.glbLoaded = true;
-      return;
-    }
+    const filename = await getMatchedFilename(vehicleId);
+    if (!filename) return;
+    const template = await getCachedTemplate(filename);
+    if (!template) return;
+    mountNormalizedTemplate(g, template, vehicleId);
   })();
+
+  return g;
 }
