@@ -7,5 +7,7 @@ coverage/
 .DS_Store
 *.log
 *.apk
+*.jks
+*.keystore
 .env*
 !.env.example

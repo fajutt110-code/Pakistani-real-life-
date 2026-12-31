@@ -57,6 +57,7 @@ export const SHOP_ITEMS: Record<string, ItemDef> = {
   bread: { id: 'bread', name: 'Bakery Bread', price: 120, category: 'food', hunger: 30, energy: 12, desc: 'Soft daily loaf' },
   sugar_oil: { id: 'sugar_oil', name: 'Ration Pack (Atta/Oil)', price: 980, category: 'food', hunger: 65, energy: 28, health: 10, desc: 'Flour, rice, sugar & cooking oil' },
   milk: { id: 'milk', name: 'Fresh Milk (1L)', price: 150, sellPrice: 120, category: 'drink', thirst: 28, hunger: 16, health: 8, desc: 'Pure dairy milk (Village 1× Rs.120 · City 1.5× Rs.180!)' },
+  goat_milk: { id: 'goat_milk', name: 'Goat Milk (Bakri Doodh)', price: 200, sellPrice: 160, category: 'drink', thirst: 30, hunger: 18, energy: 16, health: 12, desc: 'Healthy desi bakri ka doodh (Village 1× Rs.160 · City 1.5× Rs.240!)' },
   eggs: { id: 'eggs', name: 'Eggs (1 Dozen)', price: 240, sellPrice: 190, category: 'food', hunger: 40, energy: 18, health: 6, desc: 'Farm fresh eggs (Village 1× Rs.190 · City 1.5× Rs.285!)' },
   wool: { id: 'wool', name: 'Raw Wool (Oon)', price: 320, sellPrice: 360, category: 'produce', desc: 'Sheared sheep wool (Village 1× Rs.360 · City 1.5× Rs.540!)' },
   fruit: { id: 'fruit', name: 'Seasonal Fruit Pack', price: 200, sellPrice: 160, category: 'food', hunger: 26, thirst: 22, health: 12, desc: 'Fresh mangoes & apples (Village 1× · City 1.5×!)' },
@@ -230,13 +231,13 @@ export interface AnimalDef {
   price: number;
   sellPrice: number;
   produceLabel: string;
-  produceItem: 'milk' | 'eggs' | 'wool';
+  produceItem: 'milk' | 'goat_milk' | 'eggs' | 'wool';
   produceYield: number;
 }
 
 export const ANIMALS: AnimalDef[] = [
   { id: 'hens', name: 'Desi Hens (x4)', price: 2400, sellPrice: 1800, produceLabel: 'Eggs', produceItem: 'eggs', produceYield: 1 },
-  { id: 'goat', name: 'Goat (Bakri)', price: 8500, sellPrice: 6800, produceLabel: 'Milk', produceItem: 'milk', produceYield: 1 },
+  { id: 'goat', name: 'Goat (Bakri)', price: 8500, sellPrice: 6800, produceLabel: 'Goat Milk', produceItem: 'goat_milk', produceYield: 2 },
   { id: 'sheep', name: 'Sheep (Bhera)', price: 11000, sellPrice: 8800, produceLabel: 'Wool', produceItem: 'wool', produceYield: 1 },
   { id: 'cow', name: 'Cow (Gai)', price: 28000, sellPrice: 22000, produceLabel: 'Milk', produceItem: 'milk', produceYield: 3 },
   { id: 'buffalo', name: 'Buffalo (Bhains)', price: 42000, sellPrice: 34000, produceLabel: 'Milk', produceItem: 'milk', produceYield: 4 },
@@ -346,11 +347,13 @@ export const MISSIONS: MissionDef[] = [
   { id: 'm_tycoon', title: 'Property & Estate Tycoon', desc: 'Village & City mein total 3 ghar/properties buy karein', reward: 120000, target: 3, env: 'city', mapX: 36, mapZ: -18, mapLabel: 'Model Town House' },
 ];
 
-/** Real-life hourly wage displayed as $50/hr for both Showroom Manager NPC & Garage Mechanic NPC */
-export const STAFF_WAGE_USD_PER_HOUR = 50;
-/** Real-life hourly earnings generated for you by Manager/Mechanic (so earning is awesome!) */
-export const MANAGER_REVENUE_RS_PER_HOUR = 18000; // net positive earnings every real-life hour (~Rs. 300/min!)
-export const MECHANIC_REVENUE_RS_PER_HOUR = 14000; // net positive earnings every real-life hour (~Rs. 233/min!)
+/** Real-life hourly salary strictly in Pakistani PKR: Rs. 1,000/hr for Showroom Manager & Garage Mechanic */
+export const STAFF_WAGE_PKR_PER_HOUR = 1000;
+/** Real-life hourly salary strictly in Pakistani PKR: Rs. 500/hr for Khet (Farm) Helper NPC */
+export const FARM_HELPER_WAGE_PKR_PER_HOUR = 500;
+/** Real-life hourly gross earnings generated for you by Manager/Mechanic (minus Rs. 1,000/hr salary!) */
+export const MANAGER_REVENUE_RS_PER_HOUR = 18000;
+export const MECHANIC_REVENUE_RS_PER_HOUR = 14000;
 
 export type FarmStage = 'empty' | 'plowed' | 'planted' | 'watered' | 'ready';
 
@@ -400,6 +403,7 @@ export interface SaveState {
   extraPlotOwned: boolean;
   ownedMachinery: string[];
   workerHired: boolean;
+  farmHelperLastPayMs: number;
   wheatHarvested: number;
   // Livestock & Dairy (separate cow/buffalo milk, goat/sheep, hens/eggs!)
   livestock: Record<AnimalId, number>;
@@ -467,6 +471,7 @@ export const DEFAULT_SAVE: SaveState = {
   extraPlotOwned: false,
   ownedMachinery: [],
   workerHired: false,
+  farmHelperLastPayMs: 0,
   wheatHarvested: 0,
   livestock: { buffalo: 0, cow: 1, goat: 0, sheep: 0, hens: 1 },
   dairyFed: 80,
@@ -528,65 +533,93 @@ export function cloneDefaultSave(): SaveState {
   };
 }
 
+function normalizeSaveObject(parsed: Partial<SaveState>): SaveState {
+  const loadedPlots: FarmPlotState[] =
+    Array.isArray(parsed.farmPlots) && parsed.farmPlots.length === 4
+      ? parsed.farmPlots.map((p, idx) => ({ ...DEFAULT_FARM_PLOTS[idx], ...p }))
+      : DEFAULT_FARM_PLOTS.map((p, idx) =>
+          idx === 0
+            ? {
+                ...p,
+                stage: parsed.farmStage ?? 'empty',
+                crop: parsed.farmCrop ?? 'wheat',
+                growth: typeof parsed.farmGrowth === 'number' ? parsed.farmGrowth : 0,
+              }
+            : idx === 1 && parsed.extraPlotOwned
+            ? { ...p, owned: true }
+            : { ...p },
+        );
+  return {
+    ...DEFAULT_SAVE,
+    ...parsed,
+    inventory: { ...DEFAULT_SAVE.inventory, ...(parsed.inventory ?? {}) },
+    homePantry:
+      parsed.homePantry && typeof parsed.homePantry === 'object'
+        ? { ...parsed.homePantry }
+        : { ...DEFAULT_SAVE.homePantry },
+    farmPlots: loadedPlots,
+    ownedFurniture: Array.isArray(parsed.ownedFurniture) ? parsed.ownedFurniture : [],
+    ownedMachinery: Array.isArray(parsed.ownedMachinery) ? parsed.ownedMachinery : [],
+    ownedOutfits:
+      Array.isArray(parsed.ownedOutfits) && parsed.ownedOutfits.length > 0
+        ? Array.from(new Set(['ivory', ...parsed.ownedOutfits]))
+        : ['ivory'],
+    livestock: {
+      ...DEFAULT_SAVE.livestock,
+      ...(parsed.livestock ?? {}),
+      sheep: typeof parsed.livestock?.sheep === 'number' ? parsed.livestock.sheep : 0,
+    },
+    ownedVehicles:
+      Array.isArray(parsed.ownedVehicles) && parsed.ownedVehicles.length > 0
+        ? Array.from(new Set(['v_bike', ...parsed.ownedVehicles]))
+        : ['v_bike'],
+    ownedProperties:
+      parsed.ownedProperties && typeof parsed.ownedProperties === 'object'
+        ? { v_house_small: 1, ...parsed.ownedProperties }
+        : { v_house_small: 1 },
+    activePropertyId:
+      typeof parsed.activePropertyId === 'string' && parsed.activePropertyId
+        ? parsed.activePropertyId
+        : 'v_house_small',
+    showroomStock: Array.isArray(parsed.showroomStock) ? parsed.showroomStock : [],
+    missionsCompleted: Array.isArray(parsed.missionsCompleted) ? parsed.missionsCompleted : [],
+    transactions: Array.isArray(parsed.transactions) ? parsed.transactions.slice(0, 14) : [...DEFAULT_SAVE.transactions],
+    favourites: Array.isArray(parsed.favourites) ? parsed.favourites : [...DEFAULT_SAVE.favourites],
+  };
+}
+
 export function loadSaveState(): SaveState {
   try {
     const raw = window.localStorage.getItem(SAVE_KEY);
     if (!raw) return cloneDefaultSave();
     const parsed = JSON.parse(raw) as Partial<SaveState>;
-    const loadedPlots: FarmPlotState[] =
-      Array.isArray(parsed.farmPlots) && parsed.farmPlots.length === 4
-        ? parsed.farmPlots.map((p, idx) => ({ ...DEFAULT_FARM_PLOTS[idx], ...p }))
-        : DEFAULT_FARM_PLOTS.map((p, idx) =>
-            idx === 0
-              ? {
-                  ...p,
-                  stage: parsed.farmStage ?? 'empty',
-                  crop: parsed.farmCrop ?? 'wheat',
-                  growth: typeof parsed.farmGrowth === 'number' ? parsed.farmGrowth : 0,
-                }
-              : idx === 1 && parsed.extraPlotOwned
-              ? { ...p, owned: true }
-              : { ...p },
-          );
-    return {
-      ...DEFAULT_SAVE,
-      ...parsed,
-      inventory: { ...DEFAULT_SAVE.inventory, ...(parsed.inventory ?? {}) },
-      homePantry:
-        parsed.homePantry && typeof parsed.homePantry === 'object'
-          ? { ...parsed.homePantry }
-          : { ...DEFAULT_SAVE.homePantry },
-      farmPlots: loadedPlots,
-      ownedFurniture: Array.isArray(parsed.ownedFurniture) ? parsed.ownedFurniture : [],
-      ownedMachinery: Array.isArray(parsed.ownedMachinery) ? parsed.ownedMachinery : [],
-      ownedOutfits:
-        Array.isArray(parsed.ownedOutfits) && parsed.ownedOutfits.length > 0
-          ? Array.from(new Set(['ivory', ...parsed.ownedOutfits]))
-          : ['ivory'],
-      livestock: {
-        ...DEFAULT_SAVE.livestock,
-        ...(parsed.livestock ?? {}),
-        sheep: typeof parsed.livestock?.sheep === 'number' ? parsed.livestock.sheep : 0,
-      },
-      ownedVehicles:
-        Array.isArray(parsed.ownedVehicles) && parsed.ownedVehicles.length > 0
-          ? Array.from(new Set(['v_bike', ...parsed.ownedVehicles]))
-          : ['v_bike'],
-      ownedProperties:
-        parsed.ownedProperties && typeof parsed.ownedProperties === 'object'
-          ? { v_house_small: 1, ...parsed.ownedProperties }
-          : { v_house_small: 1 },
-      activePropertyId:
-        typeof parsed.activePropertyId === 'string' && parsed.activePropertyId
-          ? parsed.activePropertyId
-          : 'v_house_small',
-      showroomStock: Array.isArray(parsed.showroomStock) ? parsed.showroomStock : [],
-      missionsCompleted: Array.isArray(parsed.missionsCompleted) ? parsed.missionsCompleted : [],
-      transactions: Array.isArray(parsed.transactions) ? parsed.transactions.slice(0, 14) : [...DEFAULT_SAVE.transactions],
-      favourites: Array.isArray(parsed.favourites) ? parsed.favourites : [...DEFAULT_SAVE.favourites],
-    };
+    return normalizeSaveObject(parsed);
   } catch {
     return cloneDefaultSave();
+  }
+}
+
+const BACKUP_PREFIX = 'PAKLIFESIM_BACKUP_V1:';
+
+export function exportSaveBackup(state: SaveState): string {
+  return BACKUP_PREFIX + JSON.stringify(state);
+}
+
+export function parseSaveBackup(input: string): SaveState | null {
+  try {
+    const trimmed = input.trim();
+    if (!trimmed) return null;
+    const jsonPart = trimmed.startsWith(BACKUP_PREFIX)
+      ? trimmed.slice(BACKUP_PREFIX.length).trim()
+      : trimmed;
+    const parsed = JSON.parse(jsonPart) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    const obj = parsed as Partial<SaveState>;
+    if (typeof obj.cash !== 'number' || !Number.isFinite(obj.cash)) return null;
+    if (typeof obj.day !== 'number' || !Number.isFinite(obj.day)) return null;
+    return normalizeSaveObject(obj);
+  } catch {
+    return null;
   }
 }
 

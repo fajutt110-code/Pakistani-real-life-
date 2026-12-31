@@ -14,6 +14,7 @@ import {
   CloudRain,
   Coins,
   Compass,
+  Copy,
   Download,
   Droplets,
   Flame,
@@ -27,6 +28,7 @@ import {
   Moon,
   Navigation,
   RotateCcw,
+  Save,
   Scissors,
   Shirt,
   ShoppingBag,
@@ -37,6 +39,7 @@ import {
   Tractor,
   Trophy,
   Tv,
+  Upload,
   Utensils,
   Volume2,
   VolumeX,
@@ -55,6 +58,8 @@ import {
   cloneDefaultSave,
   CROPS,
   CUSTOMER_TRADE_INS,
+  exportSaveBackup,
+  FARM_HELPER_WAGE_PKR_PER_HOUR,
   FARM_MACHINERY,
   formatRs,
   getRegionalPrice,
@@ -66,18 +71,20 @@ import {
   MECHANIC_REVENUE_RS_PER_HOUR,
   MISSIONS,
   NEW_CAR_MARKET,
+  parseSaveBackup,
   PROPERTIES,
   SaveState,
   SHOP_ITEMS,
   ShopCategory,
   ShowroomCarListing,
-  STAFF_WAGE_USD_PER_HOUR,
+  STAFF_WAGE_PKR_PER_HOUR,
   STORE_CATALOGS,
   USED_CAR_AUCTION,
   VEHICLE_CATALOG,
   VILLAGE_MARKERS,
   writeSaveState,
 } from './game/gameState';
+import { JOB_ROUTE_PLANS, JobWaypointStep } from './game/jobTasks';
 import { EnvironmentId, QualityMode, TimeOfDay, WeatherMode } from './game/types';
 import { usePWAInstall } from './hooks/usePWAInstall';
 
@@ -156,6 +163,9 @@ export default function App() {
   const [env, setEnv] = useState<EnvironmentId>('village');
   const [timeOfDay, setTimeOfDay] = useState<TimeOfDay>('morning');
   const [quality, setQuality] = useState<QualityMode>('balanced');
+  const [backupCode, setBackupCode] = useState('');
+  const [restoreText, setRestoreText] = useState('');
+  const restoreFileRef = useRef<HTMLInputElement | null>(null);
   const [muted, setMuted] = useState(false);
   const [runLocked, setRunLocked] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -171,11 +181,13 @@ export default function App() {
   const [activeJob, setActiveJob] = useState<{
     jobId: string;
     title: string;
+    env: EnvironmentId;
     pay: number;
     energyCost: number;
     hungerCost: number;
-    totalSec: number;
-    elapsedSec: number;
+    steps: JobWaypointStep[];
+    stepIndex: number;
+    earnedSoFar: number;
   } | null>(null);
   const [isPortraitViewport, setIsPortraitViewport] = useState<boolean>(
     () => typeof window !== 'undefined' && window.innerHeight > window.innerWidth,
@@ -287,43 +299,76 @@ export default function App() {
     }
   }, [waypoint, env]);
 
-  // Real-time Active Job Shift Timer — character physically works on-site until shift completes!
+  // Real-Life Multi-Step Active Job Tracker (Drive taxi / deliver orders / walk job stops — NO 10s idle timer!)
   const activeJobRef = useRef(activeJob);
   activeJobRef.current = activeJob;
-  const isWorking = activeJob !== null;
+  const hudPosRef = useRef({ x: hud.playerX, z: hud.playerZ, env });
+  hudPosRef.current = { x: hud.playerX, z: hud.playerZ, env };
 
   useEffect(() => {
-    engineRef.current?.setWorkingJob(isWorking);
-    if (!isWorking) return;
-    let completed = false;
+    engineRef.current?.setWorkingJob(false);
+    if (!activeJob) return;
+    const step = activeJob.steps[activeJob.stepIndex];
+    if (step && env === activeJob.env) {
+      engineRef.current?.setWaypoint(step.x, step.z);
+    }
+  }, [activeJob, env]);
+
+  useEffect(() => {
+    if (!activeJob) return;
+    let advancing = false;
     const id = window.setInterval(() => {
-      if (completed) return;
+      if (advancing) return;
       const cur = activeJobRef.current;
       if (!cur) return;
-      const nextElapsed = cur.elapsedSec + 0.25;
-      if (nextElapsed >= cur.totalSec) {
-        completed = true;
-        window.clearInterval(id);
-        setActiveJob(null);
-        engineRef.current?.setWorkingJob(false);
+      const pos = hudPosRef.current;
+      if (pos.env !== cur.env) return;
+      const step = cur.steps[cur.stepIndex];
+      if (!step) return;
+      const dist = Math.hypot(pos.x - step.x, pos.z - step.z);
+      if (dist <= step.radius) {
+        advancing = true;
+        const stepFare = step.farePkr ?? 0;
+        const nextIdx = cur.stepIndex + 1;
+        const isLast = nextIdx >= cur.steps.length;
+
         engineRef.current?.playSfx('cash');
-        updateSave((s) => ({
-          ...s,
-          cash: s.cash + cur.pay,
-          totalEarned: s.totalEarned + cur.pay,
-          jobsDoneCount: s.jobsDoneCount + 1,
-          energy: clampNeed(s.energy - cur.energyCost),
-          hunger: clampNeed(s.hunger - cur.hungerCost),
-          thirst: clampNeed(s.thirst - 6),
-          transactions: addLedger(s, `Job: ${cur.title}`, cur.pay),
-        }));
-        showToast(`Kaam mukammal! ${cur.title} · +${formatRs(cur.pay)}`);
-      } else {
-        setActiveJob({ ...cur, elapsedSec: nextElapsed });
+        if (isLast) {
+          setActiveJob(null);
+          engineRef.current?.clearWaypoint();
+          updateSave((s) => ({
+            ...s,
+            cash: s.cash + stepFare,
+            totalEarned: s.totalEarned + stepFare,
+            jobsDoneCount: s.jobsDoneCount + 1,
+            energy: clampNeed(s.energy - cur.energyCost),
+            hunger: clampNeed(s.hunger - cur.hungerCost),
+            thirst: clampNeed(s.thirst - 6),
+            transactions: addLedger(s, `Completed Job: ${cur.title}`, cur.earnedSoFar + stepFare),
+          }));
+          showToast(`${step.doneToast} · Total: +${formatRs(cur.earnedSoFar + stepFare)}`);
+        } else {
+          const nextStep = cur.steps[nextIdx];
+          if (stepFare > 0) {
+            updateSave((s) => ({
+              ...s,
+              cash: s.cash + stepFare,
+              totalEarned: s.totalEarned + stepFare,
+            }));
+          }
+          setActiveJob({
+            ...cur,
+            stepIndex: nextIdx,
+            earnedSoFar: cur.earnedSoFar + stepFare,
+          });
+          engineRef.current?.setWaypoint(nextStep.x, nextStep.z);
+          showToast(step.doneToast);
+        }
+        window.setTimeout(() => { advancing = false; }, 600);
       }
-    }, 250);
+    }, 220);
     return () => window.clearInterval(id);
-  }, [isWorking, showToast, updateSave]);
+  }, [activeJob !== null, showToast, updateSave]);
 
   // Real-life needs, multi-crop growth, worker/tubewell automation & livestock dairy production tick
   useEffect(() => {
@@ -349,15 +394,33 @@ export default function App() {
           nextHealth = clampNeed(prev.health + (isResting ? 0.65 : 0.2));
         }
 
-        // Grow ALL 4 individual owned farm plots independently!
-        const workerBoost = prev.workerHired ? 1.4 : 1.0;
+        // Grow ALL 4 individual owned farm plots independently + Rs. 500/hr Khet Helper AUTO-WORKS everything!
+        const workerBoost = prev.workerHired ? 1.55 : 1.0;
         const seederBoost = prev.ownedMachinery.includes('seeder') ? 1.2 : 1.0;
+        let autoHarvestedBags: Record<string, number> = {};
+        let autoHarvestCount = 0;
         const nextPlots = prev.farmPlots.map((plot) => {
           if (!plot.owned) return plot;
           const pCrop = CROPS.find((c) => c.id === plot.crop) ?? CROPS[0];
           let st = plot.stage;
           let gr = plot.growth;
-          if ((prev.workerHired || prev.ownedMachinery.includes('tubewell')) && st === 'planted') {
+          if (prev.workerHired) {
+            if (st === 'empty') {
+              st = 'plowed';
+              gr = 0;
+            } else if (st === 'plowed') {
+              st = 'planted';
+              gr = 4;
+            } else if (st === 'planted') {
+              st = 'watered';
+            } else if (st === 'ready') {
+              const bagKey = `crop_${pCrop.id}`;
+              autoHarvestedBags[bagKey] = (autoHarvestedBags[bagKey] ?? 0) + 1;
+              autoHarvestCount += 1;
+              st = 'plowed';
+              gr = 0;
+            }
+          } else if (prev.ownedMachinery.includes('tubewell') && st === 'planted') {
             st = 'watered';
           }
           if (st === 'planted' || st === 'watered') {
@@ -369,8 +432,30 @@ export default function App() {
         });
         const nextStage = nextPlots[0].stage;
         const nextGrowth = nextPlots[0].growth;
+        const nextInventory = autoHarvestCount > 0 ? { ...prev.inventory } : prev.inventory;
+        if (autoHarvestCount > 0) {
+          for (const [k, v] of Object.entries(autoHarvestedBags)) {
+            nextInventory[k] = (nextInventory[k] ?? 0) + v;
+          }
+        }
+        // Real-life Rs. 500/hr Khet Helper salary settled smoothly every minute
+        let nextCash = prev.cash;
+        let nextFarmPayMs = prev.farmHelperLastPayMs;
+        if (prev.workerHired) {
+          const nowMs = Date.now();
+          if (!nextFarmPayMs) {
+            nextFarmPayMs = nowMs;
+          } else if (nowMs - nextFarmPayMs >= 60000) {
+            const mins = Math.floor((nowMs - nextFarmPayMs) / 60000);
+            const wage = Math.round((mins / 60) * FARM_HELPER_WAGE_PKR_PER_HOUR);
+            if (wage > 0) {
+              nextCash = Math.max(0, nextCash - wage);
+              nextFarmPayMs = nowMs;
+            }
+          }
+        }
 
-        // Livestock dairy milk, eggs & wool production
+        // Livestock dairy milk, goat milk, eggs & wool production
         const animalCount =
           prev.livestock.buffalo +
           prev.livestock.cow +
@@ -397,6 +482,8 @@ export default function App() {
 
         const next: SaveState = {
           ...prev,
+          cash: nextCash,
+          inventory: nextInventory,
           hunger: nextHunger,
           thirst: nextThirst,
           energy: nextEnergy,
@@ -406,6 +493,8 @@ export default function App() {
           farmStage: nextStage,
           farmGrowth: nextGrowth,
           farmPlots: nextPlots,
+          farmHelperLastPayMs: nextFarmPayMs,
+          wheatHarvested: prev.wheatHarvested + autoHarvestCount,
           dairyFed: nextDairyFed,
           dairyClean: nextDairyClean,
           dairyHealth: nextDairyHealth,
@@ -658,7 +747,7 @@ export default function App() {
     engine.playSfx('eat');
     const prev = saveRef.current;
     const staffSalaries =
-      (prev.workerHired ? 350 : 0) + prev.showroomStaff * 500 + prev.garageMechanics * 450;
+      prev.showroomStaff * 500 + prev.garageMechanics * 450;
     const passiveRent = Object.entries(prev.ownedProperties).reduce((sum, [pid, lvl]) => {
       if (pid === prev.activePropertyId) return sum;
       const p = PROPERTIES.find((x) => x.id === pid);
@@ -963,7 +1052,7 @@ export default function App() {
     if (!def || !def.sellPrice || count < 1) return;
     const payout = getRegionalPrice(def.sellPrice, env, 'sell');
     engineRef.current?.playSfx('cash');
-    const isDairy = itemId === 'milk' || itemId === 'eggs' || itemId === 'wool';
+    const isDairy = itemId === 'milk' || itemId === 'goat_milk' || itemId === 'eggs' || itemId === 'wool';
     updateSave((prev) => ({
       ...prev,
       cash: prev.cash + payout,
@@ -984,7 +1073,7 @@ export default function App() {
       const count = save.inventory[id] ?? 0;
       if (!def || !def.sellPrice || count < 1) continue;
       total += getRegionalPrice(def.sellPrice, env, 'sell') * count;
-      if (id === 'milk' || id === 'eggs' || id === 'wool') dairyUnits += count;
+      if (id === 'milk' || id === 'goat_milk' || id === 'eggs' || id === 'wool') dairyUnits += count;
       invUpdates[id] = 0;
     }
     if (total <= 0) {
@@ -1338,30 +1427,32 @@ export default function App() {
   };
 
   const handleCollectDairy = () => {
-    if (save.dairyReady < 100) {
-      showToast(`Dairy produce ${Math.round(save.dairyReady)}% ready`);
+    if (save.dairyReady < 50) {
+      showToast(`Dairy produce ${Math.round(save.dairyReady)}% ready — animals ko chara dein!`);
       return;
     }
     const shedBonus = save.shedLevel - 1;
-    const milkYield = (save.livestock.buffalo * 4 + save.livestock.cow * 3 + save.livestock.goat * 1) + (save.livestock.cow + save.livestock.buffalo > 0 ? shedBonus : 0);
+    const milkYield = (save.livestock.buffalo * 4 + save.livestock.cow * 3) + (save.livestock.cow + save.livestock.buffalo > 0 ? shedBonus : 0);
+    const goatMilkYield = save.livestock.goat * 2;
     const woolYield = save.livestock.sheep;
     const eggYield = save.livestock.hens > 0 ? save.livestock.hens + (shedBonus > 0 ? 1 : 0) : 0;
-    if (milkYield + woolYield + eggYield <= 0) {
+    if (milkYield + goatMilkYield + woolYield + eggYield <= 0) {
       showToast('Buy an animal first');
       return;
     }
     engineRef.current?.playSfx('cash');
     updateSave((prev) => ({
       ...prev,
-      dairyReady: 0,
+      dairyReady: Math.max(0, prev.dairyReady - 50),
       inventory: {
         ...prev.inventory,
         milk: (prev.inventory.milk ?? 0) + milkYield,
+        goat_milk: (prev.inventory.goat_milk ?? 0) + goatMilkYield,
         eggs: (prev.inventory.eggs ?? 0) + eggYield,
         wool: (prev.inventory.wool ?? 0) + woolYield,
       },
     }));
-    showToast(`Collected ${milkYield}L Milk, ${eggYield} Eggs, ${woolYield} Wool! Sell at Dairy Shop or +50% in City!`);
+    showToast(`Collected ${milkYield}L Milk, ${goatMilkYield}L Bakri Doodh, ${eggYield} Eggs, ${woolYield} Wool!`);
   };
 
   const handleDoJob = (jobId: string) => {
@@ -1370,7 +1461,8 @@ export default function App() {
       return;
     }
     const j = JOBS.find((x) => x.id === jobId);
-    if (!j) return;
+    const plan = JOB_ROUTE_PLANS[jobId];
+    if (!j || !plan) return;
     if (save.energy < j.energyCost) {
       showToast('Too tired! Rest on charpai or drink chai');
       return;
@@ -1380,18 +1472,36 @@ export default function App() {
       return;
     }
     engineRef.current?.playSfx('click');
-    const totalSec = j.location === 'village' ? 8 : j.pay >= 4000 ? 12 : 10;
     setModal(null);
     setActiveJob({
       jobId: j.id,
       title: j.title,
+      env: plan.env,
       pay: j.pay,
       energyCost: j.energyCost,
       hungerCost: j.hungerCost,
-      totalSec,
-      elapsedSec: 0,
+      steps: plan.steps,
+      stepIndex: 0,
+      earnedSoFar: 0,
     });
-    showToast(`Kaam shuru: ${j.title} (${totalSec}s)`);
+    if (env === plan.env) {
+      if (plan.assignVehicleType) {
+        const assigned = engineRef.current?.assignJobVehicle(plan.assignVehicleType);
+        if (assigned) {
+          showToast(
+            plan.assignVehicleType === 'rickshaw'
+              ? `Taxi/Rickshaw mil gayi! ${plan.steps[0].instruction}`
+              : `Delivery Bike mil gayi! ${plan.steps[0].instruction}`,
+          );
+          engineRef.current?.setWaypoint(plan.steps[0].x, plan.steps[0].z);
+          return;
+        }
+      }
+      engineRef.current?.setWaypoint(plan.steps[0].x, plan.steps[0].z);
+      showToast(`Job shuru! ${plan.steps[0].instruction}`);
+    } else {
+      showToast(`Job shuru! Pehle GT Road se ${plan.env === 'city' ? 'City' : 'Village'} jayein`);
+    }
   };
 
   const handleBuyVehicle = (vId: string) => {
@@ -1538,7 +1648,7 @@ export default function App() {
   const handleHireShowroomManager = () => {
     if (save.showroomManagerHired) return;
     if (save.cash < 5000) {
-      showToast('Need Rs. 5,000 signing fee to hire Manager ($50/hr real-life)');
+      showToast('Need Rs. 5,000 signing fee to hire Manager (Rs. 1,000/hr PKR)');
       return;
     }
     engineRef.current?.playSfx('cash');
@@ -1547,26 +1657,28 @@ export default function App() {
       cash: prev.cash - 5000,
       showroomManagerHired: true,
       showroomManagerLastPayMs: Date.now(),
-      transactions: addLedger(prev, 'Hired Manager ($50/hr)', -5000),
+      transactions: addLedger(prev, 'Hired Manager (Rs. 1,000/hr)', -5000),
     }));
-    showToast('Showroom Manager hired! Works live at $50/hr real-life time!');
+    showToast('Showroom Manager hired! Salary: Rs. 1,000/hr (real-life time)');
   };
 
   const getManagerLiveStats = () => {
-    if (!save.showroomManagerHired || !save.showroomManagerLastPayMs) return { mins: 0, earned: 0, wageUsd: 0 };
+    if (!save.showroomManagerHired || !save.showroomManagerLastPayMs) return { mins: 0, earned: 0, salaryPkr: 0 };
     const elapsedHrs = Math.max(0, (Date.now() - save.showroomManagerLastPayMs) / 3600000);
     const lvlMult = 1 + (save.showroomLevel - 1) * 0.35;
+    const salaryPkr = Math.round(elapsedHrs * STAFF_WAGE_PKR_PER_HOUR);
+    const gross = Math.round(elapsedHrs * MANAGER_REVENUE_RS_PER_HOUR * lvlMult);
     return {
       mins: Math.floor(elapsedHrs * 60),
-      wageUsd: (elapsedHrs * STAFF_WAGE_USD_PER_HOUR).toFixed(2),
-      earned: Math.max(0, Math.round(elapsedHrs * MANAGER_REVENUE_RS_PER_HOUR * lvlMult)),
+      salaryPkr,
+      earned: Math.max(0, gross - salaryPkr),
     };
   };
 
   const handleCollectManagerEarnings = () => {
     const stats = getManagerLiveStats();
     if (stats.earned < 50) {
-      showToast('Manager abhi kaam kar raha hai ($50/hr real-time). Thora wait karein!');
+      showToast('Manager abhi kaam kar raha hai (Rs. 1,000/hr). Thora wait karein!');
       return;
     }
     engineRef.current?.playSfx('cash');
@@ -1577,15 +1689,15 @@ export default function App() {
       showroomManagerEarned: prev.showroomManagerEarned + stats.earned,
       showroomProfit: prev.showroomProfit + stats.earned,
       showroomManagerLastPayMs: Date.now(),
-      transactions: addLedger(prev, `Manager Earnings ($50/hr · ${stats.mins}m)`, stats.earned),
+      transactions: addLedger(prev, `Manager Profit (Salary Rs. ${stats.salaryPkr} · ${stats.mins}m)`, stats.earned),
     }));
-    showToast(`Collected ${formatRs(stats.earned)} from Showroom Manager!`);
+    showToast(`Collected ${formatRs(stats.earned)} net from Showroom Manager!`);
   };
 
   const handleHireGarageMechanic = () => {
     if (save.garageMechanicHired) return;
     if (save.cash < 4000) {
-      showToast('Need Rs. 4,000 signing fee to hire Mechanic ($50/hr real-life)');
+      showToast('Need Rs. 4,000 signing fee to hire Mechanic (Rs. 1,000/hr PKR)');
       return;
     }
     engineRef.current?.playSfx('cash');
@@ -1594,26 +1706,28 @@ export default function App() {
       cash: prev.cash - 4000,
       garageMechanicHired: true,
       garageMechanicLastPayMs: Date.now(),
-      transactions: addLedger(prev, 'Hired Mechanic ($50/hr)', -4000),
+      transactions: addLedger(prev, 'Hired Mechanic (Rs. 1,000/hr)', -4000),
     }));
-    showToast('Garage Mechanic hired! Works live at $50/hr real-life time!');
+    showToast('Garage Mechanic hired! Salary: Rs. 1,000/hr (real-life time)');
   };
 
   const getMechanicLiveStats = () => {
-    if (!save.garageMechanicHired || !save.garageMechanicLastPayMs) return { mins: 0, earned: 0, wageUsd: 0 };
+    if (!save.garageMechanicHired || !save.garageMechanicLastPayMs) return { mins: 0, earned: 0, salaryPkr: 0 };
     const elapsedHrs = Math.max(0, (Date.now() - save.garageMechanicLastPayMs) / 3600000);
     const lvlMult = 1 + (save.garageLevel - 1) * 0.3;
+    const salaryPkr = Math.round(elapsedHrs * STAFF_WAGE_PKR_PER_HOUR);
+    const gross = Math.round(elapsedHrs * MECHANIC_REVENUE_RS_PER_HOUR * lvlMult);
     return {
       mins: Math.floor(elapsedHrs * 60),
-      wageUsd: (elapsedHrs * STAFF_WAGE_USD_PER_HOUR).toFixed(2),
-      earned: Math.max(0, Math.round(elapsedHrs * MECHANIC_REVENUE_RS_PER_HOUR * lvlMult)),
+      salaryPkr,
+      earned: Math.max(0, gross - salaryPkr),
     };
   };
 
   const handleCollectMechanicEarnings = () => {
     const stats = getMechanicLiveStats();
     if (stats.earned < 50) {
-      showToast('Mechanic abhi kaam kar raha hai ($50/hr real-time). Thora wait karein!');
+      showToast('Mechanic abhi kaam kar raha hai (Rs. 1,000/hr). Thora wait karein!');
       return;
     }
     engineRef.current?.playSfx('cash');
@@ -1624,9 +1738,9 @@ export default function App() {
       garageMechanicEarned: prev.garageMechanicEarned + stats.earned,
       garageMechanicLastPayMs: Date.now(),
       garageJobsDone: prev.garageJobsDone + 1,
-      transactions: addLedger(prev, `Mechanic Earnings ($50/hr · ${stats.mins}m)`, stats.earned),
+      transactions: addLedger(prev, `Mechanic Profit (Salary Rs. ${stats.salaryPkr} · ${stats.mins}m)`, stats.earned),
     }));
-    showToast(`Collected ${formatRs(stats.earned)} from Garage Mechanic!`);
+    showToast(`Collected ${formatRs(stats.earned)} net from Garage Mechanic!`);
   };
 
   const getMissionProgress = (mId: string): number => {
@@ -1860,12 +1974,97 @@ export default function App() {
     saveRef.current = fresh;
     writeSaveState(fresh);
     setSave(fresh);
+    setBackupCode('');
+    setRestoreText('');
     engineRef.current?.setOutfit('ivory');
     engineRef.current?.setHairStyle('classic');
     engineRef.current?.setWeather('clear');
     engineRef.current?.setFarmVisual('empty', 0);
     setModal(null);
     showToast('Game progress reset');
+  };
+
+  const applyRestoredSave = (restored: SaveState) => {
+    saveRef.current = restored;
+    writeSaveState(restored);
+    setSave(restored);
+    setRestoreText('');
+    setBackupCode('');
+    engineRef.current?.setOutfit(restored.equippedOutfit);
+    engineRef.current?.setHairStyle(restored.hairStyle);
+    engineRef.current?.setWeather(restored.weather);
+    const p0 = restored.farmPlots[0];
+    if (p0) engineRef.current?.setFarmVisual(p0.stage, p0.growth);
+    showToast(`Save restored! Day ${restored.day} · ${formatRs(restored.cash)}`);
+  };
+
+  const handleCopyBackup = async () => {
+    const code = exportSaveBackup(saveRef.current);
+    setBackupCode(code);
+    try {
+      await navigator.clipboard.writeText(code);
+      showToast('Backup code copied! WhatsApp/Notes mein save rakhein');
+    } catch {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = code;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        showToast('Backup code copied! WhatsApp/Notes mein save rakhein');
+      } catch {
+        showToast('Backup code neeche ready hai — manually copy kar lein');
+      }
+    }
+  };
+
+  const handleDownloadBackup = () => {
+    const code = exportSaveBackup(saveRef.current);
+    setBackupCode(code);
+    try {
+      const blob = new Blob([code], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `paklifesim-save-day-${saveRef.current.day}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast(`Backup file saved (Day ${saveRef.current.day})`);
+    } catch {
+      showToast('File download unavailable — Copy Code use karein');
+    }
+  };
+
+  const handleRestoreFromText = () => {
+    const parsed = parseSaveBackup(restoreText);
+    if (!parsed) {
+      showToast('Invalid backup code! Sahi save code paste karein');
+      return;
+    }
+    applyRestoredSave(parsed);
+  };
+
+  const handleRestoreFromFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const content = typeof reader.result === 'string' ? reader.result : '';
+      const parsed = parseSaveBackup(content);
+      if (!parsed) {
+        showToast('Invalid save file! Sahi backup .json file select karein');
+        return;
+      }
+      applyRestoredSave(parsed);
+    };
+    reader.onerror = () => showToast('Backup file read nahi ho saki');
+    reader.readAsText(file);
   };
 
   const actionInfo = useMemo(() => {
@@ -2110,28 +2309,33 @@ export default function App() {
         </button>
       </div>
 
-      {/* TOP-CENTER: ACTIVE REAL-TIME JOB WORKING PROGRESS BAR */}
+      {/* TOP-CENTER: ACTIVE REAL-LIFE MULTI-STEP JOB TRACKER */}
       {activeJob && (() => {
-        const pct = Math.min(100, Math.round((activeJob.elapsedSec / activeJob.totalSec) * 100));
-        const left = Math.max(0, Math.ceil(activeJob.totalSec - activeJob.elapsedSec));
+        const step = activeJob.steps[activeJob.stepIndex];
+        if (!step) return null;
+        const pct = Math.round((activeJob.stepIndex / activeJob.steps.length) * 100);
+        const dist = env === activeJob.env ? Math.round(Math.hypot(hud.playerX - step.x, hud.playerZ - step.z)) : null;
         return (
-          <div className="pointer-events-auto absolute top-2.5 left-1/2 z-30 w-[235px] -translate-x-1/2 rounded-md border border-amber-400/70 bg-stone-950/92 px-3 py-2 shadow-xl">
+          <div className="pointer-events-auto absolute top-2.5 left-1/2 z-30 w-[265px] -translate-x-1/2 rounded-md border border-amber-400/70 bg-stone-950/92 px-3 py-2 shadow-xl">
             <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-amber-200">
-              <span className="truncate">Working: {activeJob.title}</span>
-              <span className="shrink-0 text-emerald-300">{left}s</span>
+              <span className="truncate">{activeJob.title} ({activeJob.stepIndex + 1}/{activeJob.steps.length})</span>
+              <span className="shrink-0 text-emerald-300">{dist !== null ? `${dist}m` : activeJob.env.toUpperCase()}</span>
             </div>
-            <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-white/15">
+            <div className="mt-1 truncate text-[10px] font-medium text-white">
+              {env === activeJob.env ? step.instruction : `GT Road se ${activeJob.env === 'city' ? 'City' : 'Village'} jayein`}
+            </div>
+            <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white/15">
               <div
-                className="h-full rounded-full bg-amber-400 transition-[width] duration-200"
+                className="h-full rounded-full bg-emerald-400 transition-[width] duration-200"
                 style={{ width: `${pct}%` }}
               />
             </div>
             <div className="mt-1 flex items-center justify-between text-[10px] text-stone-300">
-              <span>{pct}% · Reward {formatRs(activeJob.pay)}</span>
+              <span>Earned: {formatRs(activeJob.earnedSoFar)} / {formatRs(activeJob.pay)}</span>
               <button
                 onClick={() => {
                   setActiveJob(null);
-                  engineRef.current?.setWorkingJob(false);
+                  engineRef.current?.clearWaypoint();
                   showToast('Job canceled');
                 }}
                 className="rounded bg-white/10 px-1.5 py-0.5 text-[9px] font-semibold text-rose-300 hover:bg-rose-500/20"
@@ -2527,12 +2731,22 @@ export default function App() {
                 {save.extraPlotOwned ? '2nd Acre Owned (+85%)' : 'Buy 2nd Acre · Rs. 22,000'}
               </button>
               <button
-                onClick={() => updateSave((prev) => ({ ...prev, workerHired: !prev.workerHired }))}
+                onClick={() => {
+                  updateSave((prev) => {
+                    const next = !prev.workerHired;
+                    return { ...prev, workerHired: next, farmHelperLastPayMs: next ? Date.now() : 0 };
+                  });
+                  showToast(
+                    !save.workerHired
+                      ? 'Khet Helper hired (Rs. 500/hr PKR)! Sab khet auto-manage karega'
+                      : 'Khet Helper dismissed',
+                  );
+                }}
                 className={`rounded px-2.5 py-1 text-[11px] font-semibold ${
                   save.workerHired ? 'bg-emerald-600 text-white' : 'bg-white/10 text-stone-200'
                 }`}
               >
-                {save.workerHired ? 'Worker Hired (Rs.350/d)' : 'Hire Worker (Rs.350/d)'}
+                {save.workerHired ? 'Khet Helper Active (Rs. 500/hr)' : 'Hire Khet Helper (Rs. 500/hr)'}
               </button>
             </div>
 
@@ -2633,7 +2847,7 @@ export default function App() {
 
       {/* === MODAL: DEDICATED MILK, EGG & WOOL DAIRY SHOP === */}
       {modal?.type === 'dairy_shop' && (() => {
-        const dairyIds = ['milk', 'eggs', 'wool'];
+        const dairyIds = ['milk', 'goat_milk', 'eggs', 'wool'];
         const totalUnits = dairyIds.reduce((sum, id) => sum + (save.inventory[id] ?? 0), 0);
         const totalValue = dairyIds.reduce((sum, id) => {
           const def = SHOP_ITEMS[id];
@@ -2743,7 +2957,7 @@ export default function App() {
 
             {/* Saved Dairy Produce Summary inside Dairy Menu */}
             <div className="rounded-md border border-sky-400/25 bg-sky-950/30 p-2 text-[10px] text-sky-100">
-              Saved in Bag: <strong>Milk {save.inventory.milk ?? 0}L</strong> · <strong>Eggs {save.inventory.eggs ?? 0}</strong> · <strong>Wool {save.inventory.wool ?? 0}</strong> (Sell at Dairy Shop or +50% in City!)
+              Saved in Bag: <strong>Milk {save.inventory.milk ?? 0}L</strong> · <strong>Bakri Doodh {save.inventory.goat_milk ?? 0}L</strong> · <strong>Eggs {save.inventory.eggs ?? 0}</strong> · <strong>Wool {save.inventory.wool ?? 0}</strong> (Sell at Dairy Shop or +50% in City!)
             </div>
 
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -2865,18 +3079,18 @@ export default function App() {
               </div>
             ) : (
               <div className="space-y-3">
-                {/* Real-life $50/hr Showroom Manager NPC Card */}
+                {/* Real-life Rs. 1,000/hr PKR Showroom Manager NPC Card */}
                 {(() => {
                   const mgr = getManagerLiveStats();
                   return (
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-sky-400/35 bg-sky-900/25 p-2.5">
                       <div>
                         <div className="font-semibold text-sky-200">
-                          Showroom Manager NPC · Wage ${STAFF_WAGE_USD_PER_HOUR}/hr (Real-Life Time)
+                          Showroom Manager NPC · Salary {formatRs(STAFF_WAGE_PKR_PER_HOUR)}/hr (PKR)
                         </div>
                         <div className="text-[10px] text-stone-300">
                           {save.showroomManagerHired
-                            ? `Active · Worked ${mgr.mins}m · Wage $${mgr.wageUsd} · Pending: ${formatRs(mgr.earned)}`
+                            ? `Active · Worked ${mgr.mins}m · Salary ${formatRs(mgr.salaryPkr)} · Net Pending: ${formatRs(mgr.earned)}`
                             : 'Auto-handles customer deals 24/7 in real-life time!'}
                         </div>
                       </div>
@@ -3053,22 +3267,22 @@ export default function App() {
         </ModalShell>
       )}
 
-      {/* === MODAL: CAR REPAIR GARAGE (OPEN ACTIVE + $50/HR MECHANIC NPC!) === */}
+      {/* === MODAL: CAR REPAIR GARAGE (OPEN ACTIVE + Rs. 1,000/hr PKR MECHANIC NPC!) === */}
       {modal?.type === 'garage' && (
         <ModalShell title={`Ustad Open Auto Garage · Lv.${save.garageLevel}`} cash={save.cash} icon={Wrench} onClose={() => setModal(null)}>
           <div className="space-y-3 text-xs">
-            {/* Real-life $50/hr Garage Mechanic NPC Card */}
+            {/* Real-life Rs. 1,000/hr PKR Garage Mechanic NPC Card */}
             {(() => {
               const mech = getMechanicLiveStats();
               return (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-orange-400/35 bg-orange-950/25 p-2.5">
                   <div>
                     <div className="font-semibold text-orange-200">
-                      Mechanic NPC · Wage ${STAFF_WAGE_USD_PER_HOUR}/hr (Real-Life Time)
+                      Mechanic NPC · Salary {formatRs(STAFF_WAGE_PKR_PER_HOUR)}/hr (PKR)
                     </div>
                     <div className="text-[10px] text-stone-300">
                       {save.garageMechanicHired
-                        ? `Active · Worked ${mech.mins}m · Wage $${mech.wageUsd} · Pending: ${formatRs(mech.earned)}`
+                        ? `Active · Worked ${mech.mins}m · Salary ${formatRs(mech.salaryPkr)} · Net Pending: ${formatRs(mech.earned)}`
                         : 'Works 24/7 in real-life time repairing customer cars!'}
                     </div>
                   </div>
@@ -4004,6 +4218,77 @@ export default function App() {
                     </button>
                   )}
 
+                  <div className="space-y-2 rounded-md border border-amber-400/30 bg-amber-500/10 p-2.5">
+                    <div className="flex items-center gap-1.5 text-[11px] font-semibold text-amber-200">
+                      <Save className="h-3.5 w-3.5" />
+                      Save Backup & Restore (Offline)
+                    </div>
+                    <p className="text-[10px] leading-relaxed text-stone-300">
+                      Nayi APK install karne se pehle backup save kar lein, phir restore karke progress wapis laayein.
+                    </p>
+                    <div className="flex gap-1.5">
+                      <button
+                        type="button"
+                        onClick={handleCopyBackup}
+                        className="flex flex-1 items-center justify-center gap-1 rounded bg-amber-500 py-1.5 text-[11px] font-semibold text-stone-950 hover:bg-amber-400"
+                      >
+                        <Copy className="h-3.5 w-3.5" />
+                        Copy Backup
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleDownloadBackup}
+                        className="flex flex-1 items-center justify-center gap-1 rounded bg-white/15 py-1.5 text-[11px] font-semibold text-stone-100 hover:bg-white/20"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        Save File
+                      </button>
+                    </div>
+                    {backupCode && (
+                      <textarea
+                        readOnly
+                        value={backupCode}
+                        onFocus={(e) => e.currentTarget.select()}
+                        rows={2}
+                        className="w-full rounded border border-white/15 bg-black/40 p-1.5 font-mono text-[9px] text-amber-100"
+                      />
+                    )}
+                    <div className="border-t border-white/10 pt-2">
+                      <textarea
+                        value={restoreText}
+                        onChange={(e) => setRestoreText(e.target.value)}
+                        placeholder="Yahan backup code paste karein..."
+                        rows={2}
+                        className="w-full rounded border border-white/15 bg-black/40 p-1.5 font-mono text-[9px] text-stone-100 placeholder:text-stone-500"
+                      />
+                      <div className="mt-1.5 flex gap-1.5">
+                        <button
+                          type="button"
+                          onClick={handleRestoreFromText}
+                          className="flex flex-1 items-center justify-center gap-1 rounded bg-emerald-600 py-1.5 text-[11px] font-semibold text-white hover:bg-emerald-500"
+                        >
+                          <Upload className="h-3.5 w-3.5" />
+                          Restore Code
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => restoreFileRef.current?.click()}
+                          className="flex flex-1 items-center justify-center gap-1 rounded bg-white/15 py-1.5 text-[11px] font-semibold text-stone-100 hover:bg-white/20"
+                        >
+                          <Upload className="h-3.5 w-3.5" />
+                          Load File
+                        </button>
+                        <input
+                          ref={restoreFileRef}
+                          type="file"
+                          accept=".json,.txt,application/json,text/plain"
+                          onChange={handleRestoreFromFile}
+                          className="hidden"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
                   <div className="border-t border-white/10 pt-2">
                     <button onClick={resetProgress} className="rounded border border-rose-400/40 px-3 py-1 text-[11px] text-rose-200 hover:bg-rose-600/20">
                       Reset Saved Game
@@ -4039,7 +4324,11 @@ export default function App() {
                   canDo && !activeJob ? 'bg-amber-500 text-stone-950 hover:bg-amber-400' : 'bg-white/10 text-stone-400'
                 }`}
               >
-                {activeJob ? 'Job Already In Progress...' : canDo ? `Accept & Start Work (${job.location === 'village' ? 8 : job.pay >= 4000 ? 12 : 10}s) · ${formatRs(job.pay)}` : 'Need More Energy / Food'}
+                {activeJob
+                  ? 'Job Already In Progress...'
+                  : canDo
+                  ? `Accept Job · ${(JOB_ROUTE_PLANS[job.id]?.steps.length ?? 4)} Real Stops · ${formatRs(job.pay)}`
+                  : 'Need More Energy / Food'}
               </button>
             </div>
           </ModalShell>
@@ -4100,6 +4389,31 @@ export default function App() {
                   <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-white/10">
                     <div className="h-full bg-emerald-400" style={{ width: `${Math.min(100, plot.growth)}%` }} />
                   </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 rounded-md border border-emerald-400/30 bg-emerald-950/30 px-2.5 py-2">
+                  <div className="text-[10px] text-emerald-100">
+                    <div className="font-semibold">Khet Helper NPC (Rs. {FARM_HELPER_WAGE_PKR_PER_HOUR}/hr)</div>
+                    <div className="text-stone-300">{save.workerHired ? 'Active — auto plow, sow, water & harvest!' : 'Khud hal, beej, paani aur katayi karega'}</div>
+                  </div>
+                  <button
+                    onClick={() => {
+                      updateSave((prev) => {
+                        const next = !prev.workerHired;
+                        return { ...prev, workerHired: next, farmHelperLastPayMs: next ? Date.now() : 0 };
+                      });
+                      showToast(
+                        !save.workerHired
+                          ? 'Khet Helper hired (Rs. 500/hr PKR)!'
+                          : 'Khet Helper dismissed',
+                      );
+                    }}
+                    className={`shrink-0 rounded px-2.5 py-1 text-[10px] font-bold ${
+                      save.workerHired ? 'bg-rose-500/80 text-white' : 'bg-emerald-500 text-stone-950'
+                    }`}
+                  >
+                    {save.workerHired ? 'Dismiss' : 'Hire Rs.500/hr'}
+                  </button>
                 </div>
 
                 {plot.stage === 'empty' && (
@@ -4226,8 +4540,9 @@ export default function App() {
             </div>
             <button
               onClick={() => {
-                const milkYield = save.livestock.buffalo * 4 + save.livestock.cow * 3 + save.livestock.goat;
-                if (milkYield <= 0) {
+                const cowBuffMilk = save.livestock.buffalo * 4 + save.livestock.cow * 3;
+                const goatMilk = save.livestock.goat * 2;
+                if (cowBuffMilk + goatMilk <= 0) {
                   showToast('Buy a cow, buffalo, or goat first!');
                   return;
                 }
@@ -4239,14 +4554,18 @@ export default function App() {
                 updateSave((prev) => ({
                   ...prev,
                   dairyReady: Math.max(0, prev.dairyReady - 50),
-                  inventory: { ...prev.inventory, milk: (prev.inventory.milk ?? 0) + milkYield },
+                  inventory: {
+                    ...prev.inventory,
+                    milk: (prev.inventory.milk ?? 0) + cowBuffMilk,
+                    goat_milk: (prev.inventory.goat_milk ?? 0) + goatMilk,
+                  },
                 }));
-                showToast(`Collected ${milkYield}L Fresh Milk into your Bag!`);
+                showToast(`Collected ${cowBuffMilk}L Milk + ${goatMilk}L Bakri Doodh!`);
                 setModal(null);
               }}
               className="w-full rounded-md bg-sky-600 py-2 font-bold text-white hover:bg-sky-500"
             >
-              Collect Fresh Milk (Doodh)
+              Collect Fresh Milk & Bakri Doodh
             </button>
           </div>
         </ModalShell>
@@ -4299,16 +4618,33 @@ export default function App() {
         </ModalShell>
       )}
 
-      {/* === MODAL: SEPARATE GOAT & SHEEP PEN === */}
+      {/* === MODAL: SEPARATE GOAT & SHEEP PEN (Bakri ka Doodh + Wool!) === */}
       {modal?.type === 'goat_pen' && (
         <ModalShell title="Goat & Sheep Pen (Bakri)" cash={save.cash} icon={Sparkles} onClose={() => setModal(null)}>
           <div className="space-y-2.5 text-xs">
             <div className="rounded-md border border-lime-400/30 bg-lime-500/10 p-2.5">
-              Goats: <span className="font-bold text-white">{save.livestock.goat}</span> · Sheep: <span className="font-bold text-white">{save.livestock.sheep}</span> · Fed: {Math.round(save.dairyFed)}%
+              Goats: <span className="font-bold text-white">{save.livestock.goat}</span> · Sheep: <span className="font-bold text-white">{save.livestock.sheep}</span> · Fed: {Math.round(save.dairyFed)}% · Milk Ready: {Math.round(save.dairyReady)}%
             </div>
             <div className="grid grid-cols-2 gap-2">
-              <button onClick={() => handleBuyAnimal('goat')} className="rounded-md bg-emerald-600 py-2 font-bold text-white">Buy Goat (8.5k)</button>
-              <button onClick={() => handleBuyAnimal('sheep')} className="rounded-md bg-emerald-700 py-2 font-bold text-white">Buy Sheep (11k)</button>
+              <button onClick={() => handleBuyAnimal('goat')} className="rounded-md bg-emerald-600 py-2 font-bold text-white">Buy Goat (Rs. 8,500)</button>
+              <button onClick={() => handleBuyAnimal('sheep')} className="rounded-md bg-emerald-700 py-2 font-bold text-white">Buy Sheep (Rs. 11,000)</button>
+              <button
+                onClick={() => {
+                  if (save.livestock.goat <= 0) { showToast('Pehle Goat (Bakri) buy karein!'); return; }
+                  if (save.dairyReady < 35) { showToast(`Bakri ka doodh ready ho raha hai (${Math.round(save.dairyReady)}%) — Feed Chara!`); return; }
+                  const liters = save.livestock.goat * 2;
+                  engineRef.current?.playSfx('water');
+                  updateSave((prev) => ({
+                    ...prev,
+                    dairyReady: Math.max(0, prev.dairyReady - 35),
+                    inventory: { ...prev.inventory, goat_milk: (prev.inventory.goat_milk ?? 0) + liters },
+                  }));
+                  showToast(`Collected ${liters}L Bakri ka Doodh! Drink karein ya Dairy Shop par sell karein (+50% City)!`);
+                }}
+                className="col-span-2 rounded-md bg-sky-500 py-2 font-bold text-stone-950 hover:bg-sky-400"
+              >
+                Collect Bakri ka Doodh (Goat Milk · {save.livestock.goat * 2}L)
+              </button>
               <button onClick={handleFeedAnimals} className="rounded-md bg-amber-600 py-2 font-bold text-white">Feed Chara</button>
               <button
                 onClick={() => {
@@ -4319,10 +4655,13 @@ export default function App() {
                   }));
                   showToast(`Sheared ${save.livestock.sheep} Raw Wool!`);
                 }}
-                className="rounded-md bg-sky-600 py-2 font-bold text-white"
+                className="rounded-md bg-sky-700 py-2 font-bold text-white"
               >
                 Shear Wool
               </button>
+            </div>
+            <div className="rounded border border-sky-400/20 bg-sky-950/30 p-2 text-[10px] text-sky-100">
+              Bag mein Bakri ka Doodh: <strong>{save.inventory.goat_milk ?? 0}L</strong> · Pine se Thirst/Energy/Health full · Village: Rs. 160 · City (1.5×): <strong>Rs. 240</strong>
             </div>
           </div>
         </ModalShell>

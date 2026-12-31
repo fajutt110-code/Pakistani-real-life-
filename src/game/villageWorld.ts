@@ -2070,6 +2070,7 @@ export function buildVillageWorld(
   addSpotRing(13.8, -1.4, 0x38bdf8, 1.15); // Separate Milk Bucket Spot
   addSpotRing(10.4, 6.4, 0x84cc16, 1.5); // Separate Goat & Sheep Pen
   addSpotRing(19.2, 5.6, 0xfbbf24, 1.4); // Separate Poultry Coop & Eggs
+  addSpotRing(-8.8, -4.8, 0x22c55e, 1.05); // Khet Helper NPC (Rs. 500/hr)
   villagerConfigs.forEach((vc, idx) => {
     const npc = createPakistaniCharacter({
       textures,
@@ -2106,6 +2107,22 @@ export function buildVillageWorld(
     bounds: { minX: -84, maxX: 84, minZ: -84, maxZ: 74 },
     spawn: { x: 0.4, z: 4.5, yaw: Math.PI }, // Facing down the village road toward shops & mosque
     cameraYaw: 0.14,
+    getDynamicObstacles: () => {
+      const list: Array<{ x: number; z: number; rx: number; rz: number }> = [];
+      for (const vt of movingVillageTraffic) {
+        const alongX = vt.axis === 'x';
+        const isBike = vt.pose === 'bike';
+        const halfLen = isBike ? 1.05 : 2.1;
+        const halfWid = isBike ? 0.45 : 1.05;
+        list.push({
+          x: vt.mesh.position.x,
+          z: vt.mesh.position.z,
+          rx: alongX ? halfLen : halfWid,
+          rz: alongX ? halfWid : halfLen,
+        });
+      }
+      return list;
+    },
     update: (elapsed, delta, lampGlow) => {
       for (const m of lampBulbs) {
         m.emissiveIntensity = 0.15 + lampGlow * 0.95;
@@ -2141,19 +2158,41 @@ export function buildVillageWorld(
         vt.driver.updatePose(vt.pose, delta, elapsed, 0);
       }
 
-      // Active villagers walking N-S and E-W cross-roads
+      // Active villagers walking N-S and E-W road shoulders (strictly collision-checked!)
       for (const n of npcs) {
         if (n.speed > 0) {
           if (n.axis === 'x') {
             const originX = n.baseX ?? n.x;
-            n.char.root.position.x += n.dir * n.speed * delta;
-            if (n.char.root.position.x > originX + n.range) n.dir = -1;
-            else if (n.char.root.position.x < originX - n.range) n.dir = 1;
+            const nextX = n.char.root.position.x + n.dir * n.speed * delta;
+            const pz = n.char.root.position.z;
+            let blocked = false;
+            for (const b of colliders) {
+              if (nextX > b.minX - 0.35 && nextX < b.maxX + 0.35 && pz > b.minZ - 0.35 && pz < b.maxZ + 0.35) {
+                blocked = true;
+                break;
+              }
+            }
+            if (blocked || nextX > originX + n.range || nextX < originX - n.range) {
+              n.dir = n.dir > 0 ? -1 : 1;
+            } else {
+              n.char.root.position.x = nextX;
+            }
             n.char.root.rotation.y = n.dir > 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
           } else {
-            n.char.root.position.z += n.dir * n.speed * delta;
-            if (n.char.root.position.z > n.baseZ + n.range) n.dir = -1;
-            else if (n.char.root.position.z < n.baseZ - n.range) n.dir = 1;
+            const nextZ = n.char.root.position.z + n.dir * n.speed * delta;
+            const px = n.char.root.position.x;
+            let blocked = false;
+            for (const b of colliders) {
+              if (px > b.minX - 0.35 && px < b.maxX + 0.35 && nextZ > b.minZ - 0.35 && nextZ < b.maxZ + 0.35) {
+                blocked = true;
+                break;
+              }
+            }
+            if (blocked || nextZ > n.baseZ + n.range || nextZ < n.baseZ - n.range) {
+              n.dir = n.dir > 0 ? -1 : 1;
+            } else {
+              n.char.root.position.z = nextZ;
+            }
             n.char.root.rotation.y = n.dir > 0 ? 0 : Math.PI;
           }
           n.char.updateAnimation(delta, elapsed + n.phase, 0.42, 0);

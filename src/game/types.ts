@@ -289,6 +289,7 @@ export interface WorldContext {
     growth: number,
     cropHex?: number,
   ) => void;
+  getDynamicObstacles?: () => Array<{ x: number; z: number; rx: number; rz: number }>;
   update: (elapsed: number, delta: number, lampGlow: number) => void;
   dispose: () => void;
 }

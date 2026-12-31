@@ -912,7 +912,7 @@ export function buildCityWorld(
     colliders.push({ minX: sx - 6.6, maxX: sx - 5.9, minZ: sz - 6.8, maxZ: sz + 6.8 });
     colliders.push({ minX: sx - 6.6, maxX: sx + 4.1, minZ: sz - 6.8, maxZ: sz - 6.2 });
     colliders.push({ minX: sx - 6.6, maxX: sx + 4.1, minZ: sz + 6.2, maxZ: sz + 6.8 });
-    // Standing Showroom MANAGER NPC inside behind desk ($50/hr real-life time!)
+    // Standing Showroom MANAGER NPC inside behind desk (Rs. 1,000/hr PKR real-life time!)
     const mgrNpc = createPakistaniCharacter({
       textures,
       outfit: { id: 'sr_mgr', label: '', kameez: '#1e3a8a', shalwar: '#1e293b', trim: '#0f172a' },
@@ -1017,7 +1017,7 @@ export function buildCityWorld(
     colliders.push({ minX: gx - 6.6, maxX: gx - 5.9, minZ: gz - 6.2, maxZ: gz + 6.2 });
     colliders.push({ minX: gx - 6.6, maxX: gx + 4.3, minZ: gz - 6.2, maxZ: gz - 5.6 });
     colliders.push({ minX: gx - 6.6, maxX: gx + 4.3, minZ: gz + 5.6, maxZ: gz + 6.2 });
-    // Active Mechanic NPC standing INSIDE working $50/hr real-life time!
+    // Active Mechanic NPC standing INSIDE working Rs. 1,000/hr PKR real-life time!
     const mechNpc = createPakistaniCharacter({
       textures,
       outfit: { id: 'gar_mech', label: '', kameez: '#c2410c', shalwar: '#1f2937', trim: '#111827' },
@@ -1432,10 +1432,10 @@ export function buildCityWorld(
     // West Auto, Furniture & Industrial Logistics Districts
     { id: 'c_furniture', kind: 'shop', label: 'Home Furniture Mall', x: -30, z: 4, radius: 4.6, shopType: 'furniture' },
     { id: 'c_showroom', kind: 'showroom', label: 'Khan Autos Showroom (Walk-In)', x: -41, z: -18, radius: 7.2 },
-    { id: 'c_showroom_inside', kind: 'showroom', label: 'Showroom Manager ($50/hr)', x: -51, z: -21, radius: 5.2 },
+    { id: 'c_showroom_inside', kind: 'showroom', label: 'Showroom Manager (Rs. 1,000/hr)', x: -51, z: -21, radius: 5.2 },
     { id: 'c_showroom_job', kind: 'jobs', jobId: 'showroom_agent', label: 'Job: Showroom Sales Agent', x: -32, z: -15, radius: 3.6 },
     { id: 'c_garage', kind: 'garage', label: 'Ustad Car Repair Garage (Open)', x: -41, z: -34, radius: 7.2 },
-    { id: 'c_garage_inside', kind: 'garage', label: 'Garage Mechanic ($50/hr)', x: -50, z: -31.5, radius: 5.2 },
+    { id: 'c_garage_inside', kind: 'garage', label: 'Garage Mechanic (Rs. 1,000/hr)', x: -50, z: -31.5, radius: 5.2 },
     { id: 'c_workshop_job', kind: 'jobs', jobId: 'workshop_helper', label: 'Job: Auto Workshop Helper', x: -33, z: -32, radius: 3.8 },
     { id: 'c_new_cars', kind: 'new_car_market', label: 'New Car Dealership Lot', x: -44, z: 27, radius: 7.2 },
     { id: 'c_used_cars', kind: 'used_car_market', label: 'Used Car Auction Yard (2× Flip)', x: -44, z: 40, radius: 7.2 },
@@ -1529,9 +1529,9 @@ export function buildCityWorld(
   // West Auto, Furniture & Industrial Logistics
   addCitySpotRing(-30, 4, 0xf97316, 1.65, 0.05); // Furniture Mall
   addCitySpotRing(-41, -18, 0x38bdf8, 2.0, 0.06); // Khan Autos Showroom (Outside cars + walk-in)
-  addCitySpotRing(-51, -21, 0x22c55e, 1.5, 0.14); // Showroom Manager Desk ($50/hr)
+  addCitySpotRing(-51, -21, 0x22c55e, 1.5, 0.14); // Showroom Manager Desk (Rs. 1,000/hr PKR)
   addCitySpotRing(-41, -34, 0xfb923c, 2.0, 0.06); // Ustad Open Repair Garage
-  addCitySpotRing(-50, -31.5, 0xf59e0b, 1.5, 0.14); // Garage Mechanic ($50/hr)
+  addCitySpotRing(-50, -31.5, 0xf59e0b, 1.5, 0.14); // Garage Mechanic (Rs. 1,000/hr PKR)
   addCitySpotRing(-44, 27, 0x0ea5e9, 2.1, 0.06); // New Car Dealership Lot
   addCitySpotRing(-44, 40, 0xd97706, 2.1, 0.06); // Used Car Auction Yard
   addCitySpotRing(-67.5, -2, 0xf59e0b, 1.85, 0.05); // Logistics & Cargo Depot
@@ -1579,6 +1579,22 @@ export function buildCityWorld(
     bounds: { minX: -84, maxX: 84, minZ: -86, maxZ: 76 },
     spawn: { x: -9.6, z: 12.2, yaw: Math.PI },
     cameraYaw: -0.22,
+    getDynamicObstacles: () => {
+      const list: Array<{ x: number; z: number; rx: number; rz: number }> = [];
+      for (const tc of movingTraffic) {
+        const isRick = tc.pose === 'rickshaw';
+        const alongX = tc.axis === 'x';
+        const halfLen = isRick ? 1.4 : 2.15;
+        const halfWid = isRick ? 0.85 : 1.0;
+        list.push({
+          x: tc.mesh.position.x,
+          z: tc.mesh.position.z,
+          rx: alongX ? halfLen : halfWid,
+          rz: alongX ? halfWid : halfLen,
+        });
+      }
+      return list;
+    },
     update: (elapsed, delta, lampGlow) => {
       mats.lampEmissive.emissiveIntensity = 0.25 + lampGlow * 1.4;
       for (const wm of glowingWindows) {
@@ -1598,11 +1614,19 @@ export function buildCityWorld(
       }
       for (const p of pedestrians) {
         if (p.speed > 0) {
-          p.char.root.position.z += p.dir * p.speed * delta;
-          if (p.char.root.position.z > p.baseZ + p.range) {
-            p.dir = -1;
-          } else if (p.char.root.position.z < p.baseZ - p.range) {
-            p.dir = 1;
+          const nextZ = p.char.root.position.z + p.dir * p.speed * delta;
+          const px = p.char.root.position.x;
+          let blocked = false;
+          for (const b of colliders) {
+            if (px > b.minX - 0.35 && px < b.maxX + 0.35 && nextZ > b.minZ - 0.35 && nextZ < b.maxZ + 0.35) {
+              blocked = true;
+              break;
+            }
+          }
+          if (blocked || nextZ > p.baseZ + p.range || nextZ < p.baseZ - p.range) {
+            p.dir = p.dir > 0 ? -1 : 1;
+          } else {
+            p.char.root.position.z = nextZ;
           }
           p.char.root.rotation.y = p.dir > 0 ? 0 : Math.PI;
           p.char.updateAnimation(delta, elapsed + p.phase, 0.45, 0);

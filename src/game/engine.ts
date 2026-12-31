@@ -76,6 +76,7 @@ export interface SimulatorEngine {
   playSfx: (kind: 'cash' | 'water' | 'eat' | 'click') => void;
   setRotatedLandscape: (rotated: boolean) => void;
   summonBike: () => boolean;
+  assignJobVehicle: (type: 'bike' | 'rickshaw' | 'car' | 'tractor') => boolean;
   setWaypoint: (x: number, z: number) => void;
   clearWaypoint: () => void;
   setWorkingJob: (active: boolean) => void;
@@ -444,22 +445,67 @@ export function createSimulatorEngine(
     renderer.compile(scene, camera);
   }
 
-  const resolveCollisions = (nextX: number, nextZ: number, pad = 0.48): [number, number] => {
+  const resolveCollisions = (
+    nextX: number,
+    nextZ: number,
+    pad = 0.48,
+    ignoreVehicleId?: string | null,
+  ): [number, number] => {
     if (!activeWorld) return [nextX, nextZ];
     let x = THREE.MathUtils.clamp(nextX, activeWorld.bounds.minX, activeWorld.bounds.maxX);
     let z = THREE.MathUtils.clamp(nextZ, activeWorld.bounds.minZ, activeWorld.bounds.maxZ);
-    for (const box of activeWorld.colliders) {
-      if (x > box.minX - pad && x < box.maxX + pad && z > box.minZ - pad && z < box.maxZ + pad) {
-        const dLeft = Math.abs(x - (box.minX - pad));
-        const dRight = Math.abs(box.maxX + pad - x);
-        const dTop = Math.abs(z - (box.minZ - pad));
-        const dBottom = Math.abs(box.maxZ + pad - z);
-        const min = Math.min(dLeft, dRight, dTop, dBottom);
-        if (min === dLeft) x = box.minX - pad;
-        else if (min === dRight) x = box.maxX + pad;
-        else if (min === dTop) z = box.minZ - pad;
-        else z = box.maxZ + pad;
+    const dynObs = activeWorld.getDynamicObstacles?.() ?? [];
+
+    // 2 relaxation passes eliminate corner tunneling & wall ghosting
+    for (let iter = 0; iter < 2; iter++) {
+      for (const box of activeWorld.colliders) {
+        if (x > box.minX - pad && x < box.maxX + pad && z > box.minZ - pad && z < box.maxZ + pad) {
+          const dLeft = Math.abs(x - (box.minX - pad));
+          const dRight = Math.abs(box.maxX + pad - x);
+          const dTop = Math.abs(z - (box.minZ - pad));
+          const dBottom = Math.abs(box.maxZ + pad - z);
+          const min = Math.min(dLeft, dRight, dTop, dBottom);
+          if (min === dLeft) x = box.minX - pad;
+          else if (min === dRight) x = box.maxX + pad;
+          else if (min === dTop) z = box.minZ - pad;
+          else z = box.maxZ + pad;
+        }
       }
+
+      // Solid parked player/showroom vehicles (never walk or drive straight through cars!)
+      for (const ov of activeWorld.vehicles) {
+        if (ignoreVehicleId && ov.id === ignoreVehicleId) continue;
+        const alongX = Math.abs(Math.sin(ov.yaw)) > 0.7;
+        const halfLen = ov.type === 'bike' ? 0.95 : ov.type === 'rickshaw' ? 1.35 : ov.type === 'tractor' ? 1.85 : 2.15;
+        const halfWid = ov.type === 'bike' ? 0.42 : ov.type === 'rickshaw' ? 0.85 : ov.type === 'tractor' ? 1.1 : 1.02;
+        const rx = (alongX ? halfLen : halfWid) + pad;
+        const rz = (alongX ? halfWid : halfLen) + pad;
+        const dx = x - ov.x;
+        const dz = z - ov.z;
+        if (Math.abs(dx) < rx && Math.abs(dz) < rz) {
+          const penX = rx - Math.abs(dx);
+          const penZ = rz - Math.abs(dz);
+          if (penX < penZ) x += dx >= 0 ? penX : -penX;
+          else z += dz >= 0 ? penZ : -penZ;
+        }
+      }
+
+      // Solid moving traffic vehicles (cars/rickshaws/bikes/tractors on roads!)
+      for (const ob of dynObs) {
+        const rx = ob.rx + pad;
+        const rz = ob.rz + pad;
+        const dx = x - ob.x;
+        const dz = z - ob.z;
+        if (Math.abs(dx) < rx && Math.abs(dz) < rz) {
+          const penX = rx - Math.abs(dx);
+          const penZ = rz - Math.abs(dz);
+          if (penX < penZ) x += dx >= 0 ? penX : -penX;
+          else z += dz >= 0 ? penZ : -penZ;
+        }
+      }
+
+      x = THREE.MathUtils.clamp(x, activeWorld.bounds.minX, activeWorld.bounds.maxX);
+      z = THREE.MathUtils.clamp(z, activeWorld.bounds.minZ, activeWorld.bounds.maxZ);
     }
     return [x, z];
   };
@@ -813,12 +859,27 @@ export function createSimulatorEngine(
         v.yaw += steerDir * v.turnRate * speedFactor * reverseSign * delta;
       }
 
-      const nextX = v.x + Math.sin(v.yaw) * v.speed * delta;
-      const nextZ = v.z + Math.cos(v.yaw) * v.speed * delta;
-      const pad = v.type === 'bike' ? 0.55 : v.type === 'tractor' ? 1.35 : 1.15;
-      const [rx, rz] = resolveCollisions(nextX, nextZ, pad);
-      if (Math.abs(rx - nextX) > 0.05 || Math.abs(rz - nextZ) > 0.05) {
-        v.speed *= 0.28;
+      const rawDx = Math.sin(v.yaw) * v.speed * delta;
+      const rawDz = Math.cos(v.yaw) * v.speed * delta;
+      const moveDist = Math.hypot(rawDx, rawDz);
+      const pad = v.type === 'bike' ? 0.58 : v.type === 'rickshaw' ? 0.95 : v.type === 'tractor' ? 1.38 : 1.18;
+      const steps = Math.max(1, Math.ceil(moveDist / 0.42));
+      let rx = v.x;
+      let rz = v.z;
+      let collided = false;
+      for (let s = 0; s < steps; s++) {
+        const tryX = rx + rawDx / steps;
+        const tryZ = rz + rawDz / steps;
+        const [cx, cz] = resolveCollisions(tryX, tryZ, pad, v.id);
+        if (Math.abs(cx - tryX) > 0.03 || Math.abs(cz - tryZ) > 0.03) {
+          collided = true;
+        }
+        rx = cx;
+        rz = cz;
+      }
+      if (collided) {
+        // Real-life solid impact bounce & momentum loss (no wall/car ghosting!)
+        v.speed = Math.abs(v.speed) > 2.2 ? -v.speed * 0.22 : 0;
       }
       v.x = rx;
       v.z = rz;
@@ -1192,13 +1253,33 @@ export function createSimulatorEngine(
       if (!bike) return false;
       const nx = playerPos.x + Math.sin(playerYaw + Math.PI * 0.5) * 2.1;
       const nz = playerPos.z + Math.cos(playerYaw + Math.PI * 0.5) * 2.1;
-      bike.x = THREE.MathUtils.clamp(nx, activeWorld.bounds.minX + 2, activeWorld.bounds.maxX - 2);
-      bike.z = THREE.MathUtils.clamp(nz, activeWorld.bounds.minZ + 2, activeWorld.bounds.maxZ - 2);
+      const [bx, bz] = resolveCollisions(nx, nz, 0.72, bike.id);
+      bike.x = bx;
+      bike.z = bz;
       bike.yaw = playerYaw;
       bike.speed = 0;
       bike.mesh.position.set(bike.x, activeWorld.groundHeightAt(bike.x, bike.z), bike.z);
       bike.mesh.rotation.y = bike.yaw;
       sfx.playClick();
+      return true;
+    },
+    assignJobVehicle: (vehicleType) => {
+      if (!activeWorld) return false;
+      const target = activeWorld.vehicles.find((v) => v.type === vehicleType);
+      if (!target) return false;
+      // Place job vehicle cleanly right beside player on open road & mount automatically!
+      const nx = playerPos.x + Math.sin(playerYaw + Math.PI * 0.5) * 1.9;
+      const nz = playerPos.z + Math.cos(playerYaw + Math.PI * 0.5) * 1.9;
+      const pad = vehicleType === 'bike' ? 0.65 : vehicleType === 'rickshaw' ? 1.05 : 1.3;
+      const [vx, vz] = resolveCollisions(nx, nz, pad, target.id);
+      target.x = vx;
+      target.z = vz;
+      target.yaw = playerYaw;
+      target.speed = 0;
+      target.fuel = Math.max(target.fuel, 100);
+      target.mesh.position.set(target.x, activeWorld.groundHeightAt(target.x, target.z), target.z);
+      target.mesh.rotation.y = target.yaw;
+      enterVehicle(target.id);
       return true;
     },
     setWaypoint: (x, z) => {

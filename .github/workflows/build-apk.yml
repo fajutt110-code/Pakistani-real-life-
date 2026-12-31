@@ -158,22 +158,62 @@ jobs:
                   with open(styles_path, "w", encoding="utf-8") as f:
                       f.write(styles_xml)
 
-          print("Applied custom icons, splash screens, landscape mode, and fullscreen successfully.")
+          # Auto-bump versionCode & versionName so Android treats every build as a clean update
+          run_num = os.environ.get("GITHUB_RUN_NUMBER", "1")
+          gradle_path = "android/app/build.gradle"
+          if os.path.exists(gradle_path):
+              with open(gradle_path, "r", encoding="utf-8") as f:
+                  gradle_txt = f.read()
+              gradle_txt = re.sub(r'\bversionCode\s+\d+', f'versionCode {run_num}', gradle_txt, count=1)
+              gradle_txt = re.sub(r'\bversionName\s+"[^"]*"', f'versionName "1.0.{run_num}"', gradle_txt, count=1)
+              with open(gradle_path, "w", encoding="utf-8") as f:
+                  f.write(gradle_txt)
+
+          print(f"Applied custom icons, splash screens, landscape mode, fullscreen & version 1.0.{run_num}.")
           PY
 
       - name: Sync web build into Android project
         run: npx cap sync android
 
-      - name: Build offline debug APK with Gradle
-        working-directory: ./android
+      - name: Build offline signed APK (in-place update ready)
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          yes | "${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
-          chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          SDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          chmod +x android/gradlew
 
-      - name: Prepare downloadable APK file
-        run: |
-          cp android/app/build/outputs/apk/debug/app-debug.apk Pakistani-Real-Life-Simulator.apk
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "Permanent signing keystore detected — building permanently signed RELEASE APK..."
+            printf '%s' "$KEYSTORE_B64" | tr -d ' \r\n\t' | base64 --decode > /tmp/release.jks
+            (cd android && ./gradlew assembleRelease --no-daemon)
+
+            UNSIGNED_APK="android/app/build/outputs/apk/release/app-release-unsigned.apk"
+            test -f "$UNSIGNED_APK"
+
+            BUILD_TOOLS="$(ls -d "$SDK_DIR"/build-tools/* | sort -V | tail -n 1)"
+            "$BUILD_TOOLS/zipalign" -p -f 4 "$UNSIGNED_APK" /tmp/aligned.apk
+            "$BUILD_TOOLS/apksigner" sign \
+              --v1-signing-enabled true \
+              --v2-signing-enabled true \
+              --v3-signing-enabled true \
+              --ks /tmp/release.jks \
+              --ks-pass env:KEYSTORE_PASSWORD \
+              --ks-key-alias "$KEY_ALIAS" \
+              --key-pass env:KEY_PASSWORD \
+              --out Pakistani-Real-Life-Simulator.apk \
+              /tmp/aligned.apk
+            "$BUILD_TOOLS/apksigner" verify Pakistani-Real-Life-Simulator.apk
+            rm -f /tmp/release.jks /tmp/aligned.apk
+          else
+            echo "::warning::Signing secrets missing — falling back to temporary debug APK. Add ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD in GitHub Secrets for in-place updates without losing saves."
+            (cd android && ./gradlew assembleDebug --no-daemon)
+            cp android/app/build/outputs/apk/debug/app-debug.apk Pakistani-Real-Life-Simulator.apk
+          fi
+
           ls -lh Pakistani-Real-Life-Simulator.apk
 
       - name: Upload APK artifact
