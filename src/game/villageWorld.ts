@@ -1790,6 +1790,7 @@ export function buildVillageWorld(
     scale: 0.96,
   });
   bikeDriver.root.position.set(0, 0.72, -0.28);
+  bikeDriver.root.userData.keepOnGlbSwap = true;
   bikeDriver.updatePose('bike', 0.016, 0, 0);
   villageRider.add(bikeDriver.root);
   group.add(villageRider);
@@ -1824,6 +1825,7 @@ export function buildVillageWorld(
     scale: 0.96,
   });
   outerBikeDriverW.root.position.set(0, 0.72, -0.28);
+  outerBikeDriverW.root.userData.keepOnGlbSwap = true;
   outerBikeDriverW.updatePose('bike', 0.016, 0, 0);
   outerBikeW.add(outerBikeDriverW.root);
   group.add(outerBikeW);

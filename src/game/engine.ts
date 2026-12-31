@@ -212,6 +212,7 @@ export function createSimulatorEngine(
     hasBeard: true,
     isNpc: false,
   });
+  hero.root.userData.keepOnGlbSwap = true;
   scene.add(hero.root);
 
   // --- 3D Ground GPS Path Arrow Trail & Destination Beacon ---

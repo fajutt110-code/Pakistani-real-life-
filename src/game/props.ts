@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { MaterialLibrary } from './materials';
+import { tryReplaceWithGlbModel } from './modelLoader';
 
 function seeded(seed: number): () => number {
   let s = seed >>> 0;
@@ -434,6 +435,18 @@ export function buildMotorcycle(mats: MaterialLibrary, tankColor = 0x8f2222): TH
 
   // Slight natural lean on kickstand
   g.rotation.z = 0.08;
+
+  // Automatically upgrade to the user's uploaded 3D .glb motorcycle (falls back cleanly if not uploaded yet).
+  tryReplaceWithGlbModel(g, {
+    urls: [
+      '/models/Motorcycle by Poly by Google - dse64pqMKAR.glb',
+      '/models/honda_70.glb',
+    ],
+    targetLength: 1.9,
+    yawOffset: 0,
+    yOffset: 0,
+  });
+
   return g;
 }
 
