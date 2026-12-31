@@ -15,6 +15,7 @@ import {
 } from './props';
 import { createPakistaniCharacter, HumanCharacter } from './character';
 import { ColliderBox, DrivableVehicle, InteractionZone, WorldContext } from './types';
+import { createExactGlbProp, mountExactGlb, WORLD_GLB } from './worldAssetLoader';
 
 function groundHeightAt(x: number, z: number): number {
   const ax = Math.abs(x);
@@ -420,8 +421,9 @@ export function buildCityWorld(
     );
     glowingWindows.push(signMat);
     const sign = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w - 0.6, 1.35, 0.18)), signMat);
-    sign.position.set(0, 3.65, d * 0.5 + 0.16);
+    sign.position.set(0, 3.75, d * 0.5 + 0.35);
     sign.castShadow = true;
+    sign.userData.keepOnGlbSwap = true;
     b.add(sign);
 
     // Concrete overhang canopy above ground shop
@@ -477,6 +479,24 @@ export function buildCityWorld(
     const tank = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.65, 0.65, 1.2, 12)), mats.waterTankBlue);
     tank.position.set(-w * 0.26, totalH + 1.6, -d * 0.2);
     b.add(tank);
+
+    // Upgrade plaza / bazaar shop with matching uploaded GLB model (Urdu sign stays on front!)
+    let plazaGlb: string = WORLD_GLB.largeTownHouse;
+    if (/bakery|cafe|biryani|burger|pizza/i.test(signTitle)) {
+      plazaGlb = WORLD_GLB.bakery;
+    } else if (/electronics|garment|pharmacy|mart|furniture/i.test(signTitle)) {
+      plazaGlb = WORLD_GLB.shop;
+    } else if (/cargo|depot|petrol|terminal/i.test(signTitle)) {
+      plazaGlb = WORLD_GLB.smallBuilding;
+    } else if (floors >= 5 || /tower|hotel|hospital|heights|residency/i.test(signTitle)) {
+      plazaGlb = WORLD_GLB.bigBuilding;
+    } else if (floors <= 3) {
+      plazaGlb = WORLD_GLB.townHouse;
+    }
+    mountExactGlb(b, plazaGlb, {
+      maxFootprint: { w: w + 0.4, d: d + 0.4 },
+      targetHeight: Math.min(totalH, 13.5),
+    });
 
     group.add(b);
     const halfX = Math.abs(Math.cos(rotY)) * (w * 0.5) + Math.abs(Math.sin(rotY)) * (d * 0.5);
@@ -697,13 +717,12 @@ export function buildCityWorld(
       box.castShadow = true;
       box.receiveShadow = true;
       group.add(box);
-      const bush = new THREE.Mesh(
-        trackGeo(new THREE.IcosahedronGeometry(0.46, 1)),
-        trackMat(new THREE.MeshStandardMaterial({ color: 0x3f5e34, roughness: 0.92 })),
-      );
-      bush.position.set(sx, 0.96, z);
-      bush.scale.set(1.1, 0.72, 1.1);
-      bush.castShadow = true;
+      const bush = createExactGlbProp(WORLD_GLB.bush, {
+        maxFootprint: { w: 1.05, d: 1.05 },
+        targetHeight: 0.85,
+        yawOffset: (sx + z) * 0.35,
+      });
+      bush.position.set(sx, 0.8, z);
       group.add(bush);
     }
   }
@@ -781,6 +800,7 @@ export function buildCityWorld(
     urdu: string,
     bgColor: string,
     facing: '-x' | '+x' | '-z' = '-x',
+    glbFilename?: string,
   ) => {
     const pGroup = new THREE.Group();
     pGroup.position.set(x, 0.02, z);
@@ -819,17 +839,26 @@ export function buildCityWorld(
       sign.rotation.y = Math.PI;
       door.position.set(0, 1.25, -d * 0.5 - 0.08);
     }
+    sign.userData.keepOnGlbSwap = true;
+    door.userData.keepOnGlbSwap = true;
     pGroup.add(sign);
     pGroup.add(door);
+    if (glbFilename) {
+      mountExactGlb(pGroup, glbFilename, {
+        maxFootprint: { w: w + 0.6, d: d + 0.6 },
+        targetHeight: Math.max(h, 6.8),
+        yawOffset: facing === '+x' ? Math.PI * 0.5 : facing === '-x' ? -Math.PI * 0.5 : Math.PI,
+      });
+    }
     group.add(pGroup);
     colliders.push({ minX: x - w * 0.5 - 0.3, maxX: x + w * 0.5 + 0.3, minZ: z - d * 0.5 - 0.3, maxZ: z + d * 0.5 + 0.3 });
   };
-  addCityProperty(48, -3, 10, 9, 6.8, mats.plasterOchre, 'CITY FAMILY HOME', 'سٹی فیملی ہوم (اپنا گھر)', '#166534', '-x');
-  addCityProperty(60.5, -32, 9.5, 9.5, 7.6, mats.plasterMint, 'JOHAR TOWN PORTION', 'جوہر ٹاؤن پورشن', '#0f766e', '+x');
-  addCityProperty(48, 12, 11, 10, 10.5, mats.plasterCool, 'GULBERG APARTMENT', 'گلبرگ اپارٹمنٹ', '#1f4968', '-x');
-  addCityProperty(48, -18, 12, 11, 7.2, mats.plasterWarm, 'MODEL TOWN HOUSE', 'ماڈل ٹاؤن ہاؤس', '#5f432c', '-x');
-  addCityProperty(48, -48, 14, 12, 8.6, mats.plasterSlate, 'DHA LUXURY VILLA', 'ڈی ایچ اے ولا', '#1e4238', '-x');
-  addCityProperty(39.5, -62, 14, 10, 9.4, mats.brickLight, 'BAHRIA PENTHOUSE VILLA', 'بحریہ پینٹ ہاؤس ولا', '#4c1d95', '-z');
+  addCityProperty(48, -3, 10, 9, 6.8, mats.plasterOchre, 'CITY FAMILY HOME', 'سٹی فیملی ہوم (اپنا گھر)', '#166534', '-x', WORLD_GLB.britsHouse);
+  addCityProperty(60.5, -32, 9.5, 9.5, 7.6, mats.plasterMint, 'JOHAR TOWN PORTION', 'جوہر ٹاؤن پورشن', '#0f766e', '+x', WORLD_GLB.largeTownHouse);
+  addCityProperty(48, 12, 11, 10, 10.5, mats.plasterCool, 'GULBERG APARTMENT', 'گلبرگ اپارٹمنٹ', '#1f4968', '-x', WORLD_GLB.bigBuilding);
+  addCityProperty(48, -18, 12, 11, 7.2, mats.plasterWarm, 'MODEL TOWN HOUSE', 'ماڈل ٹاؤن ہاؤس', '#5f432c', '-x', WORLD_GLB.townHouse);
+  addCityProperty(48, -48, 14, 12, 8.6, mats.plasterSlate, 'DHA LUXURY VILLA', 'ڈی ایچ اے ولا', '#1e4238', '-x', WORLD_GLB.houseWithDriveway);
+  addCityProperty(39.5, -62, 14, 10, 9.4, mats.brickLight, 'BAHRIA PENTHOUSE VILLA', 'بحریہ پینٹ ہاؤس ولا', '#4c1d95', '-z', WORLD_GLB.largeTownHouse);
 
   // --- Dedicated Paved Parking Bays ('P') at ALL 6 City Houses ---
   const pLineMat = trackMat(new THREE.MeshBasicMaterial({ color: 0xf8fafc }));
@@ -1271,6 +1300,95 @@ export function buildCityWorld(
   );
   ftnWater.position.set(22, 0.42, 28);
   group.add(ftnWater);
+
+  // --- City Park Mosque (Bang Luang Mosque GLB) cleanly between fountain & z=50 highway ---
+  const cityMosque = createExactGlbProp(WORLD_GLB.mosque, {
+    maxFootprint: { w: 11.4, d: 9.2 },
+    targetHeight: 10.2,
+    yawOffset: Math.PI,
+  });
+  cityMosque.position.set(22.0, 0, 39.2);
+  group.add(cityMosque);
+  colliders.push({ minX: 16.3, maxX: 27.7, minZ: 34.6, maxZ: 43.8 });
+
+  // --- City Park & Central Boulevard Benches (GLB) ---
+  const cBenchSpots: Array<{ x: number; z: number; rotY: number; idx: number }> = [
+    { x: 18.0, z: 28.0, rotY: Math.PI * 0.5, idx: 0 },
+    { x: 26.0, z: 28.0, rotY: -Math.PI * 0.5, idx: 1 },
+    { x: 22.0, z: 22.4, rotY: 0, idx: 0 },
+    { x: -12.6, z: 6.0, rotY: Math.PI * 0.5, idx: 1 },
+    { x: 12.6, z: 6.0, rotY: -Math.PI * 0.5, idx: 0 },
+    { x: -12.6, z: -10.0, rotY: Math.PI * 0.5, idx: 1 },
+    { x: 12.6, z: -10.0, rotY: -Math.PI * 0.5, idx: 0 },
+    { x: -12.6, z: -26.0, rotY: Math.PI * 0.5, idx: 1 },
+    { x: 12.6, z: -26.0, rotY: -Math.PI * 0.5, idx: 0 },
+  ];
+  cBenchSpots.forEach((b) => {
+    const bench = createExactGlbProp(WORLD_GLB.benches[b.idx % WORLD_GLB.benches.length], {
+      maxFootprint: { w: 1.9, d: 1.0 },
+      targetHeight: 0.85,
+      yawOffset: b.rotY,
+    });
+    bench.position.set(b.x, b.x > 15 ? 0.04 : 0.18, b.z);
+    group.add(bench);
+  });
+
+  // --- City Park Flowering Bushes & Lush Grass Patches (no shadows on grass) ---
+  const cParkBushes: Array<[number, number, number]> = [
+    [17.2, 21.4, 1.0], [26.8, 21.4, 1.0], [17.2, 34.4, 0.95], [26.8, 34.4, 0.95],
+    [15.2, 34.4, 1.0], [28.8, 34.4, 1.0],
+  ];
+  cParkBushes.forEach(([bx, bz, bh]) => {
+    const b = createExactGlbProp(WORLD_GLB.bush, {
+      maxFootprint: { w: 1.35, d: 1.35 },
+      targetHeight: bh,
+      yawOffset: (bx + bz) * 0.3,
+    });
+    b.position.set(bx, 0.04, bz);
+    group.add(b);
+  });
+  const cParkGrass: Array<[number, number]> = [
+    [18.2, 23.4], [25.8, 23.4], [18.2, 32.8], [25.8, 32.8],
+    [16.2, 40.4], [27.8, 40.4],
+  ];
+  cParkGrass.forEach(([gx, gz]) => {
+    const g = createExactGlbProp(WORLD_GLB.grass, {
+      maxFootprint: { w: 1.6, d: 1.6 },
+      targetHeight: 0.42,
+      yawOffset: (gx * 0.5 + gz) * 0.3,
+      castShadow: false,
+    });
+    g.position.set(gx, 0.04, gz);
+    group.add(g);
+  });
+
+  // --- Standalone Bakery, Corner Shop & Small Building GLB Accents (clear of roads!) ---
+  const cBakeryAccent = createExactGlbProp(WORLD_GLB.bakery, {
+    maxFootprint: { w: 8.6, d: 7.8 },
+    targetHeight: 6.0,
+    yawOffset: Math.PI,
+  });
+  cBakeryAccent.position.set(-38.0, 0, 60.0);
+  group.add(cBakeryAccent);
+  colliders.push({ minX: -42.4, maxX: -33.6, minZ: 56.0, maxZ: 64.0 });
+
+  const cShopAccent = createExactGlbProp(WORLD_GLB.shop, {
+    maxFootprint: { w: 8.2, d: 7.6 },
+    targetHeight: 5.8,
+    yawOffset: Math.PI,
+  });
+  cShopAccent.position.set(38.0, 0, 60.0);
+  group.add(cShopAccent);
+  colliders.push({ minX: 33.8, maxX: 42.2, minZ: 56.2, maxZ: 63.8 });
+
+  const cSmallBldg = createExactGlbProp(WORLD_GLB.smallBuilding, {
+    maxFootprint: { w: 8.0, d: 7.2 },
+    targetHeight: 6.4,
+    yawOffset: Math.PI * 0.5,
+  });
+  cSmallBldg.position.set(-38.0, 0, -62.0);
+  group.add(cSmallBldg);
+  colliders.push({ minX: -42.2, maxX: -33.8, minZ: -65.8, maxZ: -58.2 });
 
   // --- OPEN Walk-In CITY WHOLESALE GHALLA & SABZI MANDI (1.5× High City Rate!) ---
   const cMandi = new THREE.Group();

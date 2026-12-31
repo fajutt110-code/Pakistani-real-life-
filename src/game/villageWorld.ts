@@ -21,6 +21,7 @@ import {
 } from './props';
 import { createPakistaniCharacter, HumanCharacter } from './character';
 import { ColliderBox, DrivableVehicle, InteractionZone, WorldContext } from './types';
+import { createExactGlbProp, mountExactGlb, WORLD_GLB } from './worldAssetLoader';
 
 function seeded(seed: number): () => number {
   let s = seed >>> 0;
@@ -404,6 +405,20 @@ export function buildVillageWorld(
       house.add(gate);
     }
 
+    // Upgrade NPC brick house to uploaded GLB house variety (keeps user's 3 village homes untouched!)
+    const npcHouseGlbs = [
+      WORLD_GLB.britsHouse,
+      WORLD_GLB.townHouse,
+      WORLD_GLB.largeTownHouse,
+      WORLD_GLB.cottage,
+      WORLD_GLB.houseWithDriveway,
+    ];
+    const hIdx = Math.abs(Math.round(x * 3 + z * 7)) % npcHouseGlbs.length;
+    mountExactGlb(house, npcHouseGlbs[hIdx], {
+      maxFootprint: { w: w + 0.4, d: d + 0.4 },
+      targetHeight: stories >= 2 ? 7.6 : 5.6,
+    });
+
     group.add(house);
 
     // Axis-aligned approximate collision box
@@ -578,9 +593,22 @@ export function buildVillageWorld(
     const signTex = trackTex(createSignboardTexture({ title, urdu, subtitle, bgColor }));
     const signMat = trackMat(new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.62 }));
     const sign = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w - 0.3, 1.15, 0.14)), signMat);
-    sign.position.set(0, 3.15, d * 0.5 + 0.14);
+    sign.position.set(0, 3.25, d * 0.5 + 0.34);
     sign.castShadow = true;
+    sign.userData.keepOnGlbSwap = true;
     shop.add(sign);
+
+    // Upgrade Village bazaar shop with matching uploaded GLB shop model
+    let shopGlb: string = WORLD_GLB.littleShop;
+    if (isChai || /chai|tandoor|bakery|dhaba/i.test(title)) {
+      shopGlb = WORLD_GLB.bakery;
+    } else if (/tailor|cloth|medical|store/i.test(title)) {
+      shopGlb = WORLD_GLB.shop;
+    }
+    mountExactGlb(shop, shopGlb, {
+      maxFootprint: { w: w + 0.6, d: d + 0.6 },
+      targetHeight: 4.8,
+    });
 
     // Rolled steel shutter hood above open doorway
     const shutter = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w - 0.5, 0.3, 0.32)), mats.steelPole);
@@ -774,13 +802,17 @@ export function buildVillageWorld(
   const schSignTex = trackTex(createSignboardTexture({ title: 'GOVT. PRIMARY SCHOOL', urdu: 'گورنمنٹ پرائمری سکول', subtitle: 'EDUCATION · VILLAGE PRIDE', bgColor: '#1a5236' }));
   const schSign = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(7.2, 1.05, 0.14)), trackMat(new THREE.MeshStandardMaterial({ map: schSignTex, roughness: 0.58 })));
   schSign.position.set(0, 3.1, 3.7);
+  schSign.userData.keepOnGlbSwap = true;
   school.add(schSign);
   const flagPole = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.05, 0.06, 6.2, 8)), mats.steelPole);
   flagPole.position.set(5.4, 3.1, 3.8);
+  flagPole.userData.keepOnGlbSwap = true;
   school.add(flagPole);
   const flag = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(1.3, 0.82)), trackMat(new THREE.MeshStandardMaterial({ color: 0x19613a, side: THREE.DoubleSide })));
   flag.position.set(6.05, 5.6, 3.8);
+  flag.userData.keepOnGlbSwap = true;
   school.add(flag);
+  mountExactGlb(school, WORLD_GLB.schoolVillage, { maxFootprint: { w: 11.2, d: 8.2 }, targetHeight: 6.2 });
   group.add(school);
 
   // --- 6. Village Mosque Silhouette (Background Landmark) ---
@@ -810,6 +842,7 @@ export function buildVillageWorld(
   const minCap = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.68, 12, 10)), mGreen);
   minCap.position.set(-4.8, 13.6, 4.1);
   mosque.add(minCap);
+  mountExactGlb(mosque, WORLD_GLB.mosque, { maxFootprint: { w: 13.5, d: 11.5 }, targetHeight: 11.5 });
   group.add(mosque);
 
   // --- 7. Agricultural Fields (Wheat & Lush Green Fodder with InstancedMesh) ---
@@ -1290,6 +1323,7 @@ export function buildVillageWorld(
     urdu: string,
     bgColor: string,
     hasUpper = false,
+    glbFilename?: string,
   ) => {
     const pGroup = new THREE.Group();
     pGroup.position.set(x, 0, z);
@@ -1358,7 +1392,14 @@ export function buildVillageWorld(
     );
     board.position.set(0, 3.22, -d * 0.5 - 0.18);
     board.rotation.y = Math.PI;
+    board.userData.keepOnGlbSwap = true;
     pGroup.add(board);
+    if (glbFilename) {
+      mountExactGlb(pGroup, glbFilename, {
+        maxFootprint: { w: w + 0.8, d: d + 0.8 },
+        targetHeight: hasUpper ? 7.8 : 6.0,
+      });
+    }
     group.add(pGroup);
     colliders.push({ minX: x - w * 0.5 - 0.3, maxX: x + w * 0.5 + 0.3, minZ: z - d * 0.5 - 0.3, maxZ: z + d * 0.5 + 0.3 });
   };
@@ -1459,8 +1500,8 @@ export function buildVillageWorld(
   const twEngine = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.2, 1.0, 0.9)), trackMat(new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.5 })));
   twEngine.position.set(-46.5, 0.5, 25.5);
   group.add(twEngine);
-  addVillageProperty(0, 32.5, 11.2, 8.4, 4.3, mats.brickRed, 'PAKKA BRICK HOUSE', 'پکا اینٹوں کا گھر', '#7a3326', false);
-  addVillageProperty(24, 33.5, 13.4, 9.4, 4.6, mats.plasterWarm, 'FARMHOUSE HAVELI', 'پنجابی حویلی', '#35573c', true);
+  addVillageProperty(0, 32.5, 11.2, 8.4, 4.3, mats.brickRed, 'PAKKA BRICK HOUSE', 'پکا اینٹوں کا گھر', '#7a3326', false, WORLD_GLB.cottage);
+  addVillageProperty(24, 33.5, 13.4, 9.4, 4.6, mats.plasterWarm, 'FARMHOUSE HAVELI', 'پنجابی حویلی', '#35573c', true, WORLD_GLB.farmhouse);
 
   // --- Dedicated Paved Parking Bays ('P') at ALL 3 Village Houses ---
   const vpLineMat = trackMat(new THREE.MeshBasicMaterial({ color: 0xf8fafc }));
@@ -1503,6 +1544,87 @@ export function buildVillageWorld(
   addVillageParkingBay(-15.2, 31.2, 0, ['ybr_125', 'bicycle']); // Apna Ghar (Open Home)
   addVillageParkingBay(8.8, 31.4, 0, ['hatchback']);            // Pakka Brick House
   addVillageParkingBay(33.8, 31.8, 0, ['suv']);                 // Farmhouse Haveli
+
+  // --- Step 2–5 Standalone GLB Buildings, Benches, Bushes & Grass Patches ---
+  // Dairy Barn north of crossLane (z: -6.9..-1.1) beside the dairy farm
+  const dairyBarn = createExactGlbProp(WORLD_GLB.barn, {
+    maxFootprint: { w: 6.8, d: 6.2 },
+    targetHeight: 5.2,
+    yawOffset: 0,
+  });
+  dairyBarn.position.set(19.0, 0, -11.4);
+  group.add(dairyBarn);
+  colliders.push({ minX: 15.6, maxX: 22.4, minZ: -14.6, maxZ: -8.2 });
+
+  // Farm Cabin Shed beside poultry coop & goat bara (clear of crossLane & southLane)
+  const farmShed = createExactGlbProp(WORLD_GLB.cabinShed, {
+    maxFootprint: { w: 4.8, d: 4.2 },
+    targetHeight: 3.4,
+    yawOffset: Math.PI,
+  });
+  farmShed.position.set(23.6, 0, 10.6);
+  group.add(farmShed);
+  colliders.push({ minX: 21.4, maxX: 25.8, minZ: 8.6, maxZ: 12.6 });
+
+  // Little Village Shop north of crossLane beside chowk
+  const littleShop = createExactGlbProp(WORLD_GLB.littleShop, {
+    maxFootprint: { w: 5.2, d: 5.2 },
+    targetHeight: 4.2,
+    yawOffset: Math.PI * 0.5,
+  });
+  littleShop.position.set(-15.8, 0, -10.8);
+  group.add(littleShop);
+  colliders.push({ minX: -18.4, maxX: -13.2, minZ: -13.6, maxZ: -8.0 });
+
+  // Village Benches (completely clear of all village roads)
+  const vBenchCoords: Array<{ x: number; z: number; rotY: number; idx: number }> = [
+    { x: 5.4, z: -8.6, rotY: 0, idx: 0 },
+    { x: -14.5, z: -38.0, rotY: 0, idx: 1 },
+    { x: 11.8, z: -48.5, rotY: 0, idx: 0 },
+    { x: -6.4, z: 26.8, rotY: 0, idx: 1 },
+  ];
+  vBenchCoords.forEach((b) => {
+    const bench = createExactGlbProp(WORLD_GLB.benches[b.idx % WORLD_GLB.benches.length], {
+      maxFootprint: { w: 1.9, d: 1.0 },
+      targetHeight: 0.85,
+      yawOffset: b.rotY,
+    });
+    bench.position.set(b.x, 0, b.z);
+    group.add(bench);
+  });
+
+  // Flowering Bushes around mosque, school, chowk & houses (clear of roads)
+  const vBushSpots: Array<[number, number, number]> = [
+    [9.2, -50.2, 1.05], [22.8, -50.2, 1.1], [-24.8, -38.2, 1.0], [-12.2, -38.2, 0.95],
+    [-6.6, -8.4, 0.9], [6.6, 13.8, 1.0], [-8.6, 26.8, 0.95], [16.5, 27.6, 1.05],
+    [30.2, 27.8, 0.95], [-12.8, -8.4, 0.9],
+  ];
+  vBushSpots.forEach(([bx, bz, bh]) => {
+    const bush = createExactGlbProp(WORLD_GLB.bush, {
+      maxFootprint: { w: 1.35, d: 1.35 },
+      targetHeight: bh,
+      yawOffset: (bx * 0.37 + bz) % Math.PI,
+    });
+    bush.position.set(bx, 0, bz);
+    group.add(bush);
+  });
+
+  // Grass Patches for lush Punjab edges (clear of roads, no shadows for smooth phone FPS)
+  const vGrassSpots: Array<[number, number]> = [
+    [10.2, -46.8], [21.6, -46.8], [-22.4, -38.4], [-14.2, -38.4],
+    [14.2, -8.6], [22.4, -8.6], [26.8, 7.6], [-8.8, 28.2],
+    [15.4, 28.5], [29.4, 28.5], [-13.2, 17.6], [7.2, 17.6],
+  ];
+  vGrassSpots.forEach(([gx, gz]) => {
+    const gPatch = createExactGlbProp(WORLD_GLB.grass, {
+      maxFootprint: { w: 1.6, d: 1.6 },
+      targetHeight: 0.42,
+      yawOffset: (gx + gz) * 0.4,
+      castShadow: false,
+    });
+    gPatch.position.set(gx, 0, gz);
+    group.add(gPatch);
+  });
 
   // --- Secondary Green Agricultural Field Patch (Visual Open-World Depth!) ---
   const westField = new THREE.Mesh(
@@ -1779,8 +1901,28 @@ export function buildVillageWorld(
       trackGeo(new THREE.BoxGeometry(Math.min(6.4, opts.w * 0.9), 1.02, 0.14)),
       trackMat(new THREE.MeshStandardMaterial({ map: sTex, roughness: 0.52 })),
     );
-    sign.position.set(0, opts.h - 0.55, opts.d * 0.5 + 0.18);
+    sign.position.set(0, opts.h - 0.55, opts.d * 0.5 + 0.36);
+    sign.userData.keepOnGlbSwap = true;
     b.add(sign);
+
+    // Upgrade active village district building with matching uploaded GLB model
+    let vbGlb: string = WORLD_GLB.smallBuilding;
+    if (/mill|godown|dairy|farm|barn|grain|storage/i.test(opts.title)) {
+      vbGlb = WORLD_GLB.barn;
+    } else if (/bakery|sweet|dhaba|chai|tandoor|hotel/i.test(opts.title)) {
+      vbGlb = WORLD_GLB.bakery;
+    } else if (/clinic|mart|store|shop|tailor|medical/i.test(opts.title)) {
+      vbGlb = WORLD_GLB.shop;
+    } else if (/salon|barber|mechanic|workshop|repair/i.test(opts.title)) {
+      vbGlb = WORLD_GLB.littleShop;
+    } else if (/shed|well|pump/i.test(opts.title)) {
+      vbGlb = WORLD_GLB.cabinShed;
+    }
+    mountExactGlb(b, vbGlb, {
+      maxFootprint: { w: opts.w + 0.4, d: opts.d + 0.4 },
+      targetHeight: Math.min(opts.h + 1.6, 8.2),
+    });
+
     group.add(b);
     const halfX = opts.rotY && Math.abs(Math.sin(opts.rotY)) > 0.5 ? opts.d * 0.5 : opts.w * 0.5;
     const halfZ = opts.rotY && Math.abs(Math.sin(opts.rotY)) > 0.5 ? opts.w * 0.5 : opts.d * 0.5;

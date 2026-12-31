@@ -143,6 +143,7 @@ export function buildBroadleafTree(
   // Auto-upgrade to uploaded GLB tree models from /models/manifest.json when available
   tryUpgradeWorldAsset(group, 'tree', {
     targetHeight: 6.2 * heightScale,
+    maxFootprint: { w: 5.2 * canopySpread, d: 5.2 * canopySpread },
     variantSeed: seed,
     yawOffset: (seed % 360) * (Math.PI / 180),
   });
@@ -211,6 +212,7 @@ export function buildDatePalm(mats: MaterialLibrary, seed: number, height = 7.5)
   // Auto-upgrade to uploaded GLB palm tree model from /models/manifest.json when available
   tryUpgradeWorldAsset(group, 'palm', {
     targetHeight: height,
+    maxFootprint: { w: height * 0.8, d: height * 0.8 },
     variantSeed: seed,
     yawOffset: (seed % 360) * (Math.PI / 180),
   });
@@ -551,7 +553,8 @@ export function buildStreetLamp(mats: MaterialLibrary, doubleArm = true): THREE.
   }
 
   tryUpgradeWorldAsset(g, 'street_lamp', {
-    targetHeight: 7.4,
+    targetHeight: 7.0,
+    maxFootprint: { w: 2.6, d: 2.6 },
     yawOffset: 0,
   });
 
@@ -591,7 +594,8 @@ export function buildTrafficSignal(mats: MaterialLibrary): THREE.Group {
     g.add(lens);
   }
   tryUpgradeWorldAsset(g, 'traffic_light', {
-    targetHeight: 5.2,
+    targetHeight: 5.0,
+    maxFootprint: { w: 2.0, d: 2.0 },
     yawOffset: 0,
   });
 
@@ -626,7 +630,11 @@ export function buildLivestockAnimal(
     beak.position.set(0, -0.01, 0.09);
     headPivot.add(beak);
     g.add(headPivot);
-    tryUpgradeWorldAsset(g, 'hen', { targetHeight: 0.46 });
+    tryUpgradeWorldAsset(g, 'hen', {
+      targetHeight: 0.42,
+      maxFootprint: { w: 0.52, d: 0.52 },
+      preserveRotation: true,
+    });
     return { group: g, headPivot };
   }
 
@@ -683,8 +691,18 @@ export function buildLivestockAnimal(
   g.add(headPivot);
   g.scale.setScalar(sc);
 
-  const targetH = isBuffalo ? 1.52 : isSheep ? 0.85 : isGoat ? 0.88 : 1.42;
-  tryUpgradeWorldAsset(g, kind, { targetHeight: targetH, preserveRotation: true, resetScale: true });
+  const targetH = isBuffalo ? 1.38 : isSheep ? 0.78 : isGoat ? 0.78 : 1.28;
+  const maxFP = isBuffalo
+    ? { w: 2.25, d: 2.25 }
+    : isSheep || isGoat
+      ? { w: 1.15, d: 1.15 }
+      : { w: 2.15, d: 2.15 };
+  tryUpgradeWorldAsset(g, kind, {
+    targetHeight: targetH,
+    maxFootprint: maxFP,
+    preserveRotation: true,
+    resetScale: true,
+  });
   return { group: g, headPivot };
 }
 

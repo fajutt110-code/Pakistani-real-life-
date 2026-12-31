@@ -94,7 +94,9 @@ export async function loadVehicleManifest(): Promise<string[]> {
 export async function resolveAllVehicleModels(): Promise<Record<string, string | null>> {
   if (matchedMapCache) return matchedMapCache;
   const files = await loadVehicleManifest();
-  const normalized = files.map((file) => ({ file, low: file.toLowerCase() }));
+  const normalized = files
+    .filter((file) => !file.toLowerCase().includes('school bus'))
+    .map((file) => ({ file, low: file.toLowerCase() }));
   const result: Record<string, string | null> = {};
   const claimed = new Set<string>();
 
