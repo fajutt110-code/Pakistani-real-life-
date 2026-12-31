@@ -64,8 +64,23 @@ export async function loadVehicleManifest(): Promise<string[]> {
       } catch {
         // Fallback below
       }
-      // Fallback: known direct filenames already checked in repo
-      cachedManifest = ['Motorcycle by Poly by Google - dse64pqMKAR.glb'];
+      // Fallback: exact verified filenames present in public/models/
+      cachedManifest = [
+        'Bicycle by Poly by Google - 19VoUuA2pcN.glb',
+        'Bus by Poly by Google - 4CPpvEmrMoF.glb',
+        'CAR Model by Ignition Labs - 5zUWP5UsLg-.glb',
+        'Car Hatchback by Kay Lousberg - BG0KAhmGDt.glb',
+        'Dodge Charger by David Sirera - 4b80hRVxqvv.glb',
+        'Motorcycle by Poly by Google - cFvmALDjMKw.glb',
+        'Motorcycle by Poly by Google - dse64pqMKAR.glb',
+        'Nissan GTR by David Sirera - a_HKCtYAv2W.glb',
+        'Range Rover by IvOfficial - 8zk4o6nALW.glb',
+        'SUV by Quaternius - xsMtZhBkxL.glb',
+        'Taxi by Quaternius - x43lOScTpN.glb',
+        'sedan_car.glb',
+        'tractor.glb',
+        'ybr_125.glb',
+      ];
       return cachedManifest;
     })();
   }
@@ -193,10 +208,21 @@ function disposeNonProtectedChildren(group: THREE.Group): void {
   }
 }
 
+function getEffectiveYawOffsetForFile(vehicleId: string, filename?: string | null): number {
+  const spec = getGlbVehicleSpec(vehicleId);
+  const flipped = Boolean(getModelFlipOverrides()[vehicleId]);
+  let baseYaw = spec.defaultYawOffset;
+  if (vehicleId === 'honda_70' && filename && filename.toLowerCase().includes('dse64pqmkar')) {
+    baseYaw = Math.PI;
+  }
+  return baseYaw + (flipped ? Math.PI : 0);
+}
+
 function mountNormalizedTemplate(
   targetGroup: THREE.Group,
   template: THREE.Group,
   vehicleId: string,
+  filename?: string | null,
 ): void {
   const spec = getGlbVehicleSpec(vehicleId);
   const wrapper = new THREE.Group();
@@ -209,15 +235,14 @@ function mountNormalizedTemplate(
     }
   });
 
-  // Orient longest horizontal axis along Z (forward) and apply default + user flip offset
   const rawBox = new THREE.Box3().setFromObject(instance);
   const rawSize = new THREE.Vector3();
   rawBox.getSize(rawSize);
   const maxHoriz = Math.max(rawSize.x, rawSize.z);
   if (maxHoriz <= 0.0001) return;
 
-  const autoYaw = rawSize.x > rawSize.z * 1.15 ? Math.PI * 0.5 : 0;
-  instance.rotation.y = autoYaw + getEffectiveYawOffset(vehicleId);
+  // Apply exact mathematically verified yaw offset (+X bikes rotate -PI/2 -> +Z; -Z bikes rotate PI -> +Z)
+  instance.rotation.y = getEffectiveYawOffsetForFile(vehicleId, filename);
   instance.updateMatrixWorld(true);
 
   const orientedBox = new THREE.Box3().setFromObject(instance);
@@ -304,7 +329,7 @@ export function createGlbVehicleGroup(vehicleId: string): THREE.Group {
     if (!filename) return;
     const template = await getCachedTemplate(filename);
     if (!template) return;
-    mountNormalizedTemplate(g, template, vehicleId);
+    mountNormalizedTemplate(g, template, vehicleId, filename);
   })();
 
   return g;

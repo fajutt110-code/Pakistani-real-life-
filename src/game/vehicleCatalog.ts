@@ -47,7 +47,7 @@ export const GLB_VEHICLE_SPECS: GlbVehicleSpec[] = [
     desc: 'Yamaha YBR 125G touring bike',
     price: 32000,
     targetLength: 2.0,
-    defaultYawOffset: 0,
+    defaultYawOffset: -Math.PI * 0.5, // Verified: handlebars/mirrors face +X -> rotate -90° to +Z
     yOffset: 0,
     maxSpeed: 16.5,
     accel: 13.0,
@@ -65,7 +65,7 @@ export const GLB_VEHICLE_SPECS: GlbVehicleSpec[] = [
     desc: 'Everyday Pakistani motorcycle',
     price: 0,
     targetLength: 1.9,
-    defaultYawOffset: Math.PI, // Verified from Motorcycle by Poly by Google - dse64pqMKAR.glb vertices (-Z front)
+    defaultYawOffset: 0, // Verified: Motorcycle cFvmALDjMKw.glb handlebars face +Z (dse64pqMKAR handled per-file in modelLoader)
     yOffset: 0,
     maxSpeed: 14.2,
     accel: 11.4,
@@ -73,7 +73,7 @@ export const GLB_VEHICLE_SPECS: GlbVehicleSpec[] = [
     cameraDist: 5.0,
     cameraHeight: 1.65,
     seatOffset: { x: 0, y: 0.72, z: -0.28 },
-    matchPatterns: ['motorcycle by poly by google - dse64pqmkar.glb', 'motorcycle', 'honda_70', 'honda'],
+    matchPatterns: ['motorcycle by poly by google - cfvmaldjmkw.glb', 'motorcycle by poly by google - dse64pqmkar.glb', 'motorcycle', 'honda_70', 'honda'],
   },
   {
     id: 'bicycle',
@@ -83,7 +83,7 @@ export const GLB_VEHICLE_SPECS: GlbVehicleSpec[] = [
     desc: 'Classic silent village/city cycle',
     price: 5500,
     targetLength: 1.72,
-    defaultYawOffset: 0,
+    defaultYawOffset: -Math.PI * 0.5, // Verified: handlebars (width 1.24 vs seat 0.54) face +X -> rotate -90° to +Z
     yOffset: 0,
     maxSpeed: 8.6,
     accel: 7.4,
