@@ -437,13 +437,14 @@ export function buildMotorcycle(mats: MaterialLibrary, tankColor = 0x8f2222): TH
   g.rotation.z = 0.08;
 
   // Automatically upgrade to the user's uploaded 3D .glb motorcycle (falls back cleanly if not uploaded yet).
+  // Source model front (handlebars/headlight) faces -Z, so rotate 180deg (Math.PI) to face forward (+Z).
   tryReplaceWithGlbModel(g, {
     urls: [
       '/models/Motorcycle by Poly by Google - dse64pqMKAR.glb',
       '/models/honda_70.glb',
     ],
     targetLength: 1.9,
-    yawOffset: 0,
+    yawOffset: Math.PI,
     yOffset: 0,
   });
 
