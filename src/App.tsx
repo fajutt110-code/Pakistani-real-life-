@@ -1002,7 +1002,11 @@ export default function App() {
   const toggleFullscreen = async () => {
     try {
       if (!document.fullscreenElement) {
-        await document.documentElement.requestFullscreen();
+        try {
+          await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+        } catch {
+          await document.documentElement.requestFullscreen();
+        }
         tryLockLandscape();
       } else {
         await document.exitFullscreen();
@@ -3465,12 +3469,35 @@ export default function App() {
           <ModalShell title={`${prop.name} (${prop.location === 'city' ? 'City' : 'Village'})`} cash={save.cash} icon={Home} onClose={() => setModal(null)}>
             <div className="space-y-3 text-xs">
               <div className="rounded-md border border-white/10 bg-white/[0.04] p-3">
-                <div className="font-semibold text-white">{prop.desc}</div>
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <div className="font-semibold text-white">{prop.desc}</div>
+                  <span
+                    className={`rounded px-1.5 py-0.5 text-[9px] font-bold tracking-wide ${
+                      prop.location === 'city'
+                        ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/35'
+                        : 'bg-amber-500/20 text-amber-200 border border-amber-400/30'
+                    }`}
+                  >
+                    {prop.location === 'city' ? 'CITY 1.5×+ HIGH RENT' : 'VILLAGE 1× RENT'}
+                  </span>
+                </div>
                 <div className="mt-1 text-[11px] text-stone-300">
                   {lvl > 0
                     ? `Owned · Level ${lvl}/3 · ${isActive ? 'Your Active Home' : `Rented Out (+${formatRs(rentNow)}/day)`}`
                     : `For Sale · ${formatRs(prop.buyPrice)} · Rent Income: ${formatRs(prop.dailyRent)}/day`}
                 </div>
+                {(() => {
+                  const totalDailyRent = Object.entries(save.ownedProperties).reduce((sum, [pid, plvl]) => {
+                    if (pid === save.activePropertyId || !plvl) return sum;
+                    const pd = PROPERTIES.find((x) => x.id === pid);
+                    return sum + (pd ? Math.round(pd.dailyRent * (1 + Math.max(0, plvl - 1) * 0.45)) : 0);
+                  }, 0);
+                  return totalDailyRent > 0 ? (
+                    <div className="mt-1 text-[10px] font-semibold text-emerald-300">
+                      Total Passive Rent (All Rented Houses): +{formatRs(totalDailyRent)}/day
+                    </div>
+                  ) : null;
+                })()}
               </div>
               {lvl === 0 ? (
                 <button
@@ -4035,12 +4062,13 @@ export default function App() {
                     {PROPERTIES.map((p) => {
                       const lvl = save.ownedProperties[p.id] ?? 0;
                       const isActive = save.activePropertyId === p.id;
+                      const upgradedRent = Math.round(p.dailyRent * (1 + Math.max(0, lvl - 1) * 0.45));
                       return (
                         <div key={p.id} className={`flex items-center justify-between gap-2 rounded-md border px-2 py-1 ${lvl > 0 ? 'border-emerald-400/40 bg-emerald-600/15' : 'border-white/10 bg-white/[0.03]'}`}>
                           <div>
                             <div className="font-semibold text-white">{p.name}</div>
                             <div className="text-[10px] text-stone-400">
-                              {p.location === 'city' ? 'City' : 'Village'} · {lvl > 0 ? (isActive ? `Active Lv.${lvl}` : `Rent +${formatRs(p.dailyRent)}/d`) : formatRs(p.buyPrice)}
+                              {p.location === 'city' ? 'City (1.5×+)' : 'Village'} · {lvl > 0 ? (isActive ? `Active Lv.${lvl}` : `Rent +${formatRs(upgradedRent)}/d`) : formatRs(p.buyPrice)}
                             </div>
                           </div>
                           <button

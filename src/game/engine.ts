@@ -364,6 +364,8 @@ export function createSimulatorEngine(
     detatchHeroToScene();
     activeVehicle = null;
     restMode = null;
+    activeWaypoint = null;
+    gpsGroup.visible = false;
     sfx.updateEngine(false, 0);
     highwayCooldownUntil = performance.now() + 2600;
 

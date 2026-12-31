@@ -57,6 +57,17 @@ export const JOB_ROUTE_PLANS: Record<string, JobRoutePlan> = {
       { id: 'dh4', label: 'Village Dairy Shop', instruction: 'Wapis Village Dairy Shop par hisab karein', x: 41, z: -8.2, radius: 4.6, farePkr: 400, doneToast: 'Dairy route complete! (+Rs. 400)' },
     ],
   },
+  post_rider: {
+    jobId: 'post_rider',
+    env: 'village',
+    assignVehicleType: 'bike',
+    steps: [
+      { id: 'pr1', label: 'Dak Pickup', instruction: 'Bike par Masjid chowk se khat & parcel uthayein', x: 16, z: -26, radius: 4.5, farePkr: 250, doneToast: 'Dak bag loaded on bike! (+Rs. 250)' },
+      { id: 'pr2', label: 'Drop: BHU Clinic', instruction: 'Govt. BHU Clinic ko parcel deliver karein', x: 28, z: -37.2, radius: 4.8, farePkr: 450, doneToast: 'Clinic parcel delivered! (+Rs. 450)' },
+      { id: 'pr3', label: 'Drop: Desi Tailor', instruction: 'Desi Tailor ko speed-post khat dein', x: -44, z: 18.8, radius: 4.8, farePkr: 450, doneToast: 'Tailor mail delivered! (+Rs. 450)' },
+      { id: 'pr4', label: 'Drop: Pakka House', instruction: 'Pakka Brick House par akhri parcel pohnchayein', x: 0, z: 24.5, radius: 4.8, farePkr: 500, doneToast: 'Postman shift complete! (+Rs. 500)' },
+    ],
+  },
   construction: {
     jobId: 'construction',
     env: 'village',
@@ -121,6 +132,30 @@ export const JOB_ROUTE_PLANS: Record<string, JobRoutePlan> = {
       { id: 'sa2', label: 'Indus Bank', instruction: 'Indus Bank mein buyer pay-order verify karein', x: 13.6, z: -3, radius: 4.8, farePkr: 1200, doneToast: 'Pay-order verified! (+Rs. 1,200)' },
       { id: 'sa3', label: 'Customer: Model Town', instruction: 'Model Town House par customer ko keys dein', x: 36, z: -18, radius: 5.2, farePkr: 1200, doneToast: 'Customer satisfied! (+Rs. 1,200)' },
       { id: 'sa4', label: 'Khan Autos Desk', instruction: 'Wapis Khan Autos Showroom close karein', x: -41, z: -18, radius: 4.8, farePkr: 1200, doneToast: 'Car sale deal closed! (+Rs. 1,200)' },
+    ],
+  },
+  security_patrol: {
+    jobId: 'security_patrol',
+    env: 'city',
+    steps: [
+      { id: 'sp1', label: 'Check: Indus Bank', instruction: 'Indus Bank ATM aur lock check karein', x: 13.6, z: -3, radius: 4.8, farePkr: 800, doneToast: 'Indus Bank secure! (+Rs. 800)' },
+      { id: 'sp2', label: 'Check: City Tower', instruction: 'City Tower Plaza entry patrol karein', x: 13.6, z: -34, radius: 4.8, farePkr: 800, doneToast: 'City Tower all clear! (+Rs. 800)' },
+      { id: 'sp3', label: 'Check: Dairy Market', instruction: 'City Milk & Egg Market round lagayein', x: 39.5, z: -33, radius: 5.0, farePkr: 800, doneToast: 'Dairy Market safe! (+Rs. 800)' },
+      { id: 'sp4', label: 'Check: Electronics', instruction: 'Lahore Electronics shutter check karein', x: -13.6, z: -2, radius: 4.8, farePkr: 800, doneToast: 'Electronics safe! (+Rs. 800)' },
+      { id: 'sp5', label: 'Guard Supervisor', instruction: 'Wapis Gulberg Heights post par report dein', x: -13.6, z: -32, radius: 4.8, farePkr: 900, doneToast: 'Night patrol shift complete! (+Rs. 900)' },
+    ],
+  },
+  vip_taxi: {
+    jobId: 'vip_taxi',
+    env: 'city',
+    assignVehicleType: 'car',
+    steps: [
+      { id: 'vt1', label: 'VIP #1 Pickup', instruction: 'Car par Grand Central Hotel se VIP guest lein', x: 13.6, z: -50, radius: 5.5, farePkr: 250, doneToast: 'VIP #1 baith gaye! Ab DHA Villa chalo (+Rs. 250)' },
+      { id: 'vt2', label: 'Drop: DHA Villa', instruction: 'VIP #1 ko DHA Luxury Villa utarein', x: 36, z: -48, radius: 5.5, farePkr: 1400, doneToast: 'VIP #1 drop! (+Rs. 1,400 kiraya)' },
+      { id: 'vt3', label: 'VIP #2 Pickup', instruction: 'City General Hospital se VIP #2 lein', x: 22, z: -68.5, radius: 5.5, farePkr: 250, doneToast: 'VIP #2 baith gaye! Ab Super Mart chalo (+Rs. 250)' },
+      { id: 'vt4', label: 'Drop: Super Mart', instruction: 'VIP #2 ko Punjab Super Mart utarein', x: 54, z: 53.5, radius: 5.8, farePkr: 1500, doneToast: 'VIP #2 drop! (+Rs. 1,500 kiraya)' },
+      { id: 'vt5', label: 'VIP #3 Pickup', instruction: 'Model Town House se VIP #3 lein', x: 36, z: -18, radius: 5.5, farePkr: 300, doneToast: 'VIP #3 baith gaye! Ab Khan Autos chalo (+Rs. 300)' },
+      { id: 'vt6', label: 'Drop: Khan Autos', instruction: 'VIP #3 ko Khan Autos Showroom drop karein', x: -41, z: -18, radius: 5.8, farePkr: 1500, doneToast: 'VIP Taxi shift complete! (+Rs. 1,500)' },
     ],
   },
   office_clerk: {

@@ -1984,6 +1984,7 @@ export function buildVillageWorld(
     { id: 'v_chakki', kind: 'jobs', jobId: 'farm_helper', label: 'Job: Chakki & Farm Helper', x: -46, z: -8.2, radius: 4.6 },
     { id: 'v_godown', kind: 'jobs', jobId: 'construction', label: 'Job: Brickwork Mazdoor', x: -68.5, z: -46, radius: 4.8 },
     { id: 'v_dairy_job', kind: 'jobs', jobId: 'dairy_helper', label: 'Job: Dairy Milk Delivery', x: 41, z: -10.8, radius: 3.6 },
+    { id: 'v_post_job', kind: 'jobs', jobId: 'post_rider', label: 'Job: Postman / Courier Rider', x: 16, z: -26, radius: 4.2 },
     { id: 'v_home', kind: 'home', label: 'Charpai Rest / Sleep', x: 5.1, z: -1.6, radius: 3.0 },
     { id: 'v_masjid', kind: 'home', label: 'Jamia Masjid Courtyard (Rest)', x: 16, z: -49.5, radius: 4.2 },
     // 4 Separate Enterable Farm Plots (Khet #1..#4)
@@ -2059,7 +2060,22 @@ export function buildVillageWorld(
     { x: -48, baseZ: 25.5, range: 0, speed: 0, dir: 1, outfit: { id: 'v24', label: '', kameez: '#166534', shalwar: '#14532d', trim: '#052e16' }, skin: 0xefd7be }, // Tube-Well Job Operator
     { x: -68.5, baseZ: -44.8, range: 0, speed: 0, dir: 1, outfit: { id: 'v25', label: '', kameez: '#9a3412', shalwar: '#431407', trim: '#7c2d12' }, skin: 0xe6ccb0 }, // Brickwork Mazdoor Ustad
     { x: 41, baseZ: -11.6, range: 0, speed: 0, dir: -1, outfit: { id: 'v26', label: '', kameez: '#0369a1', shalwar: '#0c4a6e', trim: '#075985' }, skin: 0xf2dfc8 }, // Dairy Delivery Supervisor
+    { x: 16, baseZ: -26.0, range: 0, speed: 0, dir: -1, outfit: { id: 'v27', label: '', kameez: '#991b1b', shalwar: '#450a0a', trim: '#7f1d1d' }, skin: 0xefd7be }, // Village Postman / Courier
   ];
+  // Classic red Pakistan Post letterbox beside Postman NPC
+  const dakBox = new THREE.Group();
+  dakBox.position.set(17.1, 0, -26.2);
+  const dakPost = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.08, 0.1, 1.0, 8)), mats.metalDark);
+  dakPost.position.y = 0.5;
+  dakBox.add(dakPost);
+  const dakBody = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(0.46, 0.62, 0.38)),
+    trackMat(new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.45, metalness: 0.25 })),
+  );
+  dakBody.position.y = 1.2;
+  dakBody.castShadow = true;
+  dakBox.add(dakBody);
+  group.add(dakBox);
   // Crisp interior room rings inside Open Walk-in Apna Ghar & separate Animal pickup spots
   addSpotRing(-21.6, 34.0, 0xf59e0b, 1.0); // Home Kitchen (Limited Pantry)
   addSpotRing(-20.1, 33.6, 0x38bdf8, 0.85); // Home Nalka (Unlimited Water)
@@ -2071,6 +2087,7 @@ export function buildVillageWorld(
   addSpotRing(10.4, 6.4, 0x84cc16, 1.5); // Separate Goat & Sheep Pen
   addSpotRing(19.2, 5.6, 0xfbbf24, 1.4); // Separate Poultry Coop & Eggs
   addSpotRing(-8.8, -4.8, 0x22c55e, 1.05); // Khet Helper NPC (Rs. 500/hr)
+  addSpotRing(16, -26, 0xef4444, 1.45); // Village Postman / Courier Job
   villagerConfigs.forEach((vc, idx) => {
     const npc = createPakistaniCharacter({
       textures,

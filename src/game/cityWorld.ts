@@ -767,7 +767,7 @@ export function buildCityWorld(
     },
   ];
 
-  // --- EAST RESIDENTIAL DISTRICT: 3 Buyable & Upgradeable City Homes ---
+  // --- EAST & NORTH RESIDENTIAL DISTRICTS: 6 Buyable & Upgradeable City Homes (1.5×+ High Rent!) ---
   const addCityProperty = (
     x: number,
     z: number,
@@ -778,6 +778,7 @@ export function buildCityWorld(
     title: string,
     urdu: string,
     bgColor: string,
+    facing: '-x' | '+x' | '-z' = '-x',
   ) => {
     const pGroup = new THREE.Group();
     pGroup.position.set(x, 0.02, z);
@@ -789,20 +790,44 @@ export function buildCityWorld(
     const roof = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w + 0.4, 0.5, d + 0.4)), mats.concreteDark);
     roof.position.y = h + 0.25;
     pGroup.add(roof);
-    const sTex = trackTex(createSignboardTexture({ title, urdu, subtitle: 'BUY / UPGRADE PROPERTY', bgColor }));
+    const parapet = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w + 0.2, 0.45, d + 0.2)), mats.concrete);
+    parapet.position.y = h + 0.62;
+    pGroup.add(parapet);
+    const waterTank = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.55, 0.55, 1.0, 10)), mats.waterTankBlue);
+    waterTank.position.set(w * 0.24, h + 1.15, d * 0.18);
+    pGroup.add(waterTank);
+    const sTex = trackTex(createSignboardTexture({ title, urdu, subtitle: 'BUY / 1.5×+ CITY RENT', bgColor }));
     const sign = new THREE.Mesh(
       trackGeo(new THREE.BoxGeometry(4.8, 1.05, 0.16)),
       trackMat(new THREE.MeshStandardMaterial({ map: sTex, roughness: 0.48 })),
     );
-    sign.position.set(-w * 0.5 - 0.12, 2.8, 0);
-    sign.rotation.y = -Math.PI * 0.5;
+    const door = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.5, 2.5, 0.18)), mats.woodDark);
+    if (facing === '-x') {
+      sign.position.set(-w * 0.5 - 0.12, 3.3, 0);
+      sign.rotation.y = -Math.PI * 0.5;
+      door.position.set(-w * 0.5 - 0.08, 1.25, 0);
+      door.rotation.y = -Math.PI * 0.5;
+    } else if (facing === '+x') {
+      sign.position.set(w * 0.5 + 0.12, 3.3, 0);
+      sign.rotation.y = Math.PI * 0.5;
+      door.position.set(w * 0.5 + 0.08, 1.25, 0);
+      door.rotation.y = Math.PI * 0.5;
+    } else {
+      sign.position.set(0, 3.3, -d * 0.5 - 0.12);
+      sign.rotation.y = Math.PI;
+      door.position.set(0, 1.25, -d * 0.5 - 0.08);
+    }
     pGroup.add(sign);
+    pGroup.add(door);
     group.add(pGroup);
     colliders.push({ minX: x - w * 0.5 - 0.3, maxX: x + w * 0.5 + 0.3, minZ: z - d * 0.5 - 0.3, maxZ: z + d * 0.5 + 0.3 });
   };
-  addCityProperty(48, 12, 11, 10, 10.5, mats.plasterCool, 'GULBERG APARTMENT', 'گلبرگ اپارٹمنٹ', '#1f4968');
-  addCityProperty(48, -18, 12, 11, 7.2, mats.plasterWarm, 'MODEL TOWN HOUSE', 'ماڈل ٹاؤن ہاؤس', '#5f432c');
-  addCityProperty(48, -48, 14, 12, 8.6, mats.plasterSlate, 'DHA LUXURY VILLA', 'ڈی ایچ اے ولا', '#1e4238');
+  addCityProperty(48, -3, 10, 9, 6.8, mats.plasterOchre, 'CITY FAMILY HOME', 'سٹی فیملی ہوم (اپنا گھر)', '#166534', '-x');
+  addCityProperty(60.5, -32, 9.5, 9.5, 7.6, mats.plasterMint, 'JOHAR TOWN PORTION', 'جوہر ٹاؤن پورشن', '#0f766e', '+x');
+  addCityProperty(48, 12, 11, 10, 10.5, mats.plasterCool, 'GULBERG APARTMENT', 'گلبرگ اپارٹمنٹ', '#1f4968', '-x');
+  addCityProperty(48, -18, 12, 11, 7.2, mats.plasterWarm, 'MODEL TOWN HOUSE', 'ماڈل ٹاؤن ہاؤس', '#5f432c', '-x');
+  addCityProperty(48, -48, 14, 12, 8.6, mats.plasterSlate, 'DHA LUXURY VILLA', 'ڈی ایچ اے ولا', '#1e4238', '-x');
+  addCityProperty(39.5, -62, 14, 10, 9.4, mats.brickLight, 'BAHRIA PENTHOUSE VILLA', 'بحریہ پینٹ ہاؤس ولا', '#4c1d95', '-z');
 
   // --- WEST AUTO & INDUSTRIAL DISTRICT: OPEN WALK-IN Khan Autos Showroom & Repair Garage ---
   // 1) OPEN WALK-IN KHAN AUTOS SHOWROOM (-48, -18, facing +X toward avenue x = -36!)
@@ -1406,6 +1431,8 @@ export function buildCityWorld(
     { x: -67.5, z: -1.4, yaw: Math.PI * 0.5, color: '#d97706', casual: true }, // Delivery Rider Dispatcher
     { x: -54, z: 54.4, yaw: Math.PI, color: '#1d4ed8', casual: false }, // Terminal Rickshaw Boss
     { x: 22, z: 54.4, yaw: Math.PI, color: '#0f766e', casual: true }, // Mall Shop Assistant Manager
+    { x: 13.6, z: -50, yaw: -Math.PI * 0.5, color: '#111827', casual: true }, // VIP Taxi / Careem Dispatcher
+    { x: -13.6, z: -32, yaw: Math.PI * 0.5, color: '#1e293b', casual: true }, // Night Security Patrol Supervisor
   ];
   extraCityJobNpcs.forEach((cfg, i) => {
     const ch = createPakistaniCharacter({
@@ -1428,7 +1455,9 @@ export function buildCityWorld(
     { id: 'c_fastfood', kind: 'shop', label: 'Urban Burger & Pizza Hub', x: -13.6, z: 12, radius: 4.6, shopType: 'fast_food' },
     { id: 'c_biryani', kind: 'shop', label: 'Bismillah Biryani & Karahi', x: 13.6, z: 12, radius: 4.4, shopType: 'restaurant' },
     { id: 'c_bank', kind: 'bank', label: 'Indus Bank', x: 13.6, z: -3, radius: 4.4 },
+    { id: 'c_security_job', kind: 'jobs', jobId: 'security_patrol', label: 'Job: Night Security Patrol', x: -13.6, z: -32, radius: 4.4 },
     { id: 'c_jobs', kind: 'jobs', jobId: 'office_clerk', label: 'Job: Tower Accounts Clerk', x: 13.6, z: -34, radius: 4.4 },
+    { id: 'c_vip_taxi', kind: 'jobs', jobId: 'vip_taxi', label: 'Job: VIP Taxi / Careem Driver', x: 13.6, z: -50, radius: 4.8 },
     // West Auto, Furniture & Industrial Logistics Districts
     { id: 'c_furniture', kind: 'shop', label: 'Home Furniture Mall', x: -30, z: 4, radius: 4.6, shopType: 'furniture' },
     { id: 'c_showroom', kind: 'showroom', label: 'Khan Autos Showroom (Walk-In)', x: -41, z: -18, radius: 7.2 },
@@ -1440,11 +1469,14 @@ export function buildCityWorld(
     { id: 'c_new_cars', kind: 'new_car_market', label: 'New Car Dealership Lot', x: -44, z: 27, radius: 7.2 },
     { id: 'c_used_cars', kind: 'used_car_market', label: 'Used Car Auction Yard (2× Flip)', x: -44, z: 40, radius: 7.2 },
     { id: 'c_logistics', kind: 'jobs', jobId: 'delivery_rider', label: 'Job: Food Delivery Rider Hub', x: -67.5, z: -2, radius: 5.0 },
-    // East Residential, Dairy Market & Outer Fashion District
+    // East & North Residential, Dairy Market & Outer Fashion District (1.5×+ High Rent Homes!)
+    { id: 'c_city_home', kind: 'property', propertyId: 'c_city_home', label: 'City Family Home (Apna Ghar)', x: 40.5, z: -3, radius: 5.0 },
+    { id: 'c_johar_portion', kind: 'property', propertyId: 'c_johar_portion', label: 'Johar Town Portion (1.5× Rent)', x: 66.2, z: -32, radius: 5.0 },
     { id: 'c_apt', kind: 'property', propertyId: 'c_apt', label: 'Gulberg Apartment', x: 36, z: 12, radius: 5.0 },
-    { id: 'c_house', kind: 'property', propertyId: 'c_house', label: 'Model Town House', x: 36, z: -18, radius: 5.0 },
+    { id: 'c_house', kind: 'property', propertyId: 'c_house', label: 'Model Town House (1.5× Rent)', x: 36, z: -18, radius: 5.0 },
     { id: 'c_dairy_shop', kind: 'dairy_shop', label: 'City Milk & Egg Market', x: 39.5, z: -33, radius: 5.0 },
     { id: 'c_villa', kind: 'property', propertyId: 'c_villa', label: 'DHA Luxury Villa', x: 36, z: -48, radius: 5.2 },
+    { id: 'c_bahria_villa', kind: 'property', propertyId: 'c_bahria_villa', label: 'Bahria Penthouse Villa', x: 39.5, z: -68.5, radius: 5.2 },
     { id: 'c_outfit', kind: 'shop', label: 'Gulberg Garments (Outfits)', x: 67.2, z: -2, radius: 4.8, shopType: 'outfit' },
     // North Outer Ring Highway (Pizza/Coffee, Petrol, Hospital & Pharmacy!)
     { id: 'c_cafe', kind: 'shop', label: 'Pizza & Coffee Lounge', x: -56, z: -68.5, radius: 5.0, shopType: 'fast_food' },
@@ -1525,7 +1557,9 @@ export function buildCityWorld(
   addCitySpotRing(-13.6, 12, 0xef4444, 1.65); // Urban Burger & Pizza Hub
   addCitySpotRing(13.6, 12, 0xfbbf24); // Biryani
   addCitySpotRing(13.6, -3, 0x60a5fa); // Indus Bank
+  addCitySpotRing(-13.6, -32, 0x818cf8); // Night Security Patrol Job
   addCitySpotRing(13.6, -34, 0xf59e0b); // City Tower Jobs
+  addCitySpotRing(13.6, -50, 0x38bdf8, 1.75); // VIP Taxi / Careem Driver Job
   // West Auto, Furniture & Industrial Logistics
   addCitySpotRing(-30, 4, 0xf97316, 1.65, 0.05); // Furniture Mall
   addCitySpotRing(-41, -18, 0x38bdf8, 2.0, 0.06); // Khan Autos Showroom (Outside cars + walk-in)
@@ -1535,11 +1569,14 @@ export function buildCityWorld(
   addCitySpotRing(-44, 27, 0x0ea5e9, 2.1, 0.06); // New Car Dealership Lot
   addCitySpotRing(-44, 40, 0xd97706, 2.1, 0.06); // Used Car Auction Yard
   addCitySpotRing(-67.5, -2, 0xf59e0b, 1.85, 0.05); // Logistics & Cargo Depot
-  // East Residential, Dairy Market & Outer Fashion District
+  // East & North Residential, Dairy Market & Outer Fashion District
+  addCitySpotRing(40.5, -3, 0x22c55e, 1.75, 0.05); // City Family Home (Apna City Ghar)
+  addCitySpotRing(66.2, -32, 0x14b8a6, 1.75, 0.05); // Johar Town Portion (1.5× Rent)
   addCitySpotRing(36, 12, 0x34d399, 1.75, 0.05); // Gulberg Apartment
   addCitySpotRing(36, -18, 0x34d399, 1.75, 0.05); // Model Town House
   addCitySpotRing(39.5, -33, 0x38bdf8, 1.75, 0.05); // City Milk & Egg Market
   addCitySpotRing(36, -48, 0x34d399, 1.85, 0.05); // DHA Luxury Villa
+  addCitySpotRing(39.5, -68.5, 0xa855f7, 1.9, 0.05); // Bahria Penthouse Villa
   addCitySpotRing(67.2, -2, 0xa78bfa, 1.85, 0.05); // Gulberg Garments (Outfits)
   // North Outer Ring Highway (Cafe, Petrol, Hospital & Pharmacy)
   addCitySpotRing(-56, -68.5, 0xfbbf24, 1.85, 0.05); // Liberty Cafe & Plaza

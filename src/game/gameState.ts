@@ -98,15 +98,23 @@ export const SHOP_ITEMS: Record<string, ItemDef> = {
   fertilizer: { id: 'fertilizer', name: 'Urea Fertilizer', price: 250, category: 'fertilizer', desc: 'Boosts crop growth +40%' },
   petrol_can: { id: 'petrol_can', name: 'Petrol Can (5L)', price: 900, category: 'fuel', desc: 'Refuel any vehicle (+45%)' },
   fodder: { id: 'fodder', name: 'Cattle Fodder (Chara)', price: 180, category: 'produce', desc: 'Feed buffalo, cow, goat & sheep' },
+  // New Desi & Modern Shop Items
+  karahi_platter: { id: 'karahi_platter', name: 'Mutton Karahi Platter', price: 1150, category: 'food', hunger: 85, energy: 38, health: 14, desc: 'Special spicy Lahori karahi & naan' },
+  dry_fruits: { id: 'dry_fruits', name: 'Dry Fruits Gift Pack', price: 680, category: 'food', hunger: 32, energy: 40, health: 18, desc: 'Almonds, walnuts & pistachios energy mix' },
   // Electronics store items
   mobile_phone: { id: 'mobile_phone', name: 'Android Smartphone', price: 14500, category: 'electronics', desc: 'Better job calls & offline GPS' },
+  gold_watch: { id: 'gold_watch', name: 'Executive Gold Watch', price: 18500, category: 'electronics', desc: 'Classic luxury city wristwatch' },
   led_tv: { id: 'led_tv', name: '42" Smart LED TV', price: 24000, category: 'electronics', desc: 'Home living room entertainment' },
-  fridge: { id: 'fridge', name: 'Inverter Refrigerator', price: 38000, category: 'electronics', desc: 'Keeps food & milk fresh daily' },
   washing_machine: { id: 'washing_machine', name: 'Washing Machine', price: 22000, category: 'electronics', desc: 'Daily hygiene boost when sleeping' },
+  generator: { id: 'generator', name: 'Home Backup Generator', price: 32000, category: 'electronics', desc: 'Non-stop power during load-shedding' },
+  laptop: { id: 'laptop', name: 'Core i7 Work Laptop', price: 36000, category: 'electronics', desc: 'Boosts office & showroom prestige' },
+  fridge: { id: 'fridge', name: 'Inverter Refrigerator', price: 38000, category: 'electronics', desc: 'Keeps food & milk fresh daily' },
   solar_panel: { id: 'solar_panel', name: 'Solar Power Kit', price: 42000, category: 'electronics', desc: '24/7 home power & lower bills' },
+  ac_unit: { id: 'ac_unit', name: '1.5 Ton Inverter AC', price: 48000, category: 'electronics', desc: 'Cool summer sleep & extra energy' },
   // Furniture store items
   bed_set: { id: 'bed_set', name: 'Wooden Bed & Mattress', price: 18000, category: 'furniture', desc: 'Faster Sleep & Energy recovery' },
   sofa_set: { id: 'sofa_set', name: '5-Seater Sofa Set', price: 26000, category: 'furniture', desc: 'Comfortable drawing room seating' },
+  luxury_sofa: { id: 'luxury_sofa', name: 'Royal Velvet Sofa', price: 44000, category: 'furniture', desc: 'Grand drawing room centerpiece' },
   wardrobe: { id: 'wardrobe', name: 'Wooden Wardrobe', price: 14000, category: 'furniture', desc: 'Organize shalwar kameez & suits' },
   dining_table: { id: 'dining_table', name: 'Family Dining Table', price: 16500, category: 'furniture', desc: 'Warm home meals & decor' },
   carpet: { id: 'carpet', name: 'Lahori Carpet & Decor', price: 7500, category: 'furniture', desc: 'Classic Pakistani room finish' },
@@ -116,16 +124,16 @@ export const STORE_CATALOGS: Record<
   'grocery' | 'restaurant' | 'dhaba' | 'mart' | 'fast_food' | 'farm' | 'pharmacy' | 'pump' | 'electronics' | 'furniture',
   string[]
 > = {
-  grocery: ['roti', 'water', 'milk', 'eggs', 'sugar_oil', 'fruit', 'soap', 'fodder', 'fertilizer'],
-  dhaba: ['chai', 'roti', 'paratha', 'lassi', 'daal_roti', 'samosa', 'water'],
-  mart: ['bread', 'water', 'juice_pack', 'chips', 'chocolate', 'cold_drink', 'energy_drink', 'milk', 'eggs', 'sugar_oil', 'soap', 'petrol_can'],
+  grocery: ['roti', 'water', 'milk', 'eggs', 'sugar_oil', 'fruit', 'dry_fruits', 'soap', 'fodder', 'fertilizer'],
+  dhaba: ['chai', 'roti', 'paratha', 'lassi', 'daal_roti', 'samosa', 'karahi_platter', 'water'],
+  mart: ['bread', 'water', 'juice_pack', 'chips', 'chocolate', 'cold_drink', 'energy_drink', 'dry_fruits', 'milk', 'eggs', 'sugar_oil', 'soap', 'petrol_can'],
   fast_food: ['zinger_burger', 'beef_burger', 'tikka_pizza', 'large_pizza', 'crispy_fries', 'shawarma', 'cold_drink', 'ice_cream'],
-  restaurant: ['roti', 'chai', 'water', 'biryani', 'daal_roti', 'cold_drink', 'milk'],
+  restaurant: ['roti', 'chai', 'water', 'biryani', 'karahi_platter', 'daal_roti', 'cold_drink', 'milk'],
   farm: ['wheat_seed', 'fertilizer', 'fodder', 'petrol_can'],
   pharmacy: ['medicine', 'soap', 'water'],
   pump: ['petrol_can', 'water', 'cold_drink'],
-  electronics: ['mobile_phone', 'led_tv', 'fridge', 'washing_machine', 'solar_panel'],
-  furniture: ['carpet', 'wardrobe', 'dining_table', 'bed_set', 'sofa_set'],
+  electronics: ['mobile_phone', 'gold_watch', 'led_tv', 'washing_machine', 'generator', 'laptop', 'fridge', 'solar_panel', 'ac_unit'],
+  furniture: ['carpet', 'wardrobe', 'dining_table', 'bed_set', 'sofa_set', 'luxury_sofa'],
 };
 
 export interface PropertyDef {
@@ -141,12 +149,17 @@ export interface PropertyDef {
 }
 
 export const PROPERTIES: PropertyDef[] = [
+  // Village Properties (Baseline 1× Rent)
   { id: 'v_house_small', name: 'Village Mud Home', location: 'village', buyPrice: 0, upgradeBase: 8000, dailyRent: 250, desc: 'Your humble starter mohalla home', mapX: -24, mapZ: 22 },
   { id: 'v_house_brick', name: 'Pakka Brick House', location: 'village', buyPrice: 28000, upgradeBase: 14000, dailyRent: 700, desc: 'Spacious brick courtyard ghar', mapX: 0, mapZ: 22 },
   { id: 'v_house_haveli', name: 'Farmhouse Haveli', location: 'village', buyPrice: 68000, upgradeBase: 26000, dailyRent: 1600, desc: 'Grand Punjab estate with veranda', mapX: 24, mapZ: 22 },
-  { id: 'c_apt', name: 'Gulberg Apartment', location: 'city', buyPrice: 45000, upgradeBase: 18000, dailyRent: 1200, desc: 'Modern 2-bed urban flat', mapX: 36, mapZ: 12 },
-  { id: 'c_house', name: 'Model Town House', location: 'city', buyPrice: 85000, upgradeBase: 32000, dailyRent: 2300, desc: 'Family kothi with car porch', mapX: 36, mapZ: -18 },
-  { id: 'c_villa', name: 'DHA Luxury Villa', location: 'city', buyPrice: 160000, upgradeBase: 55000, dailyRent: 4200, desc: 'Prime luxury mansion & garage', mapX: 36, mapZ: -48 },
+  // City Properties (High Urban Rent — 1.5×+ vs Village!)
+  { id: 'c_city_home', name: 'City Family Home', location: 'city', buyPrice: 22000, upgradeBase: 10000, dailyRent: 450, desc: 'Apna City ghar · 1.8× Village Mud Home rent', mapX: 40.5, mapZ: -3 },
+  { id: 'c_johar_portion', name: 'Johar Town Portion', location: 'city', buyPrice: 36000, upgradeBase: 15000, dailyRent: 1050, desc: 'Clean 1-floor flat · 1.5× Brick House rent', mapX: 66.2, mapZ: -32 },
+  { id: 'c_apt', name: 'Gulberg Apartment', location: 'city', buyPrice: 45000, upgradeBase: 18000, dailyRent: 1350, desc: 'Modern 2-bed urban flat (High City rent)', mapX: 36, mapZ: 12 },
+  { id: 'c_house', name: 'Model Town House', location: 'city', buyPrice: 85000, upgradeBase: 32000, dailyRent: 2400, desc: 'Family kothi · 1.5× Village Haveli rent', mapX: 36, mapZ: -18 },
+  { id: 'c_villa', name: 'DHA Luxury Villa', location: 'city', buyPrice: 160000, upgradeBase: 55000, dailyRent: 4800, desc: 'Prime luxury mansion & garage', mapX: 36, mapZ: -48 },
+  { id: 'c_bahria_villa', name: 'Bahria Penthouse Villa', location: 'city', buyPrice: 195000, upgradeBase: 65000, dailyRent: 6800, desc: 'Top-tier city estate with massive rent', mapX: 39.5, mapZ: -68.5 },
 ];
 
 export interface CropDef {
@@ -258,12 +271,15 @@ export const JOBS: JobDef[] = [
   { id: 'farm_helper', title: 'Farm Helper Shift', location: 'village', pay: 1100, energyCost: 16, hungerCost: 10, desc: 'Watering & harvesting fields' },
   { id: 'tubewell_op', title: 'Tube-Well Operator', location: 'village', pay: 1300, energyCost: 15, hungerCost: 9, desc: 'Manage canal irrigation pump' },
   { id: 'dairy_helper', title: 'Dairy & Milk Delivery', location: 'village', pay: 1450, energyCost: 17, hungerCost: 11, desc: 'Morning village milk route' },
+  { id: 'post_rider', title: 'Postman / Courier Rider', location: 'village', pay: 1650, energyCost: 18, hungerCost: 11, desc: 'Bike par village khat & parcels dein' },
   { id: 'construction', title: 'Brickwork Mazdoor', location: 'village', pay: 1800, energyCost: 22, hungerCost: 14, desc: 'Village house plastering' },
   { id: 'workshop_helper', title: 'Auto Workshop Helper', location: 'city', pay: 2200, energyCost: 20, hungerCost: 12, desc: 'Tyre changes & oil service' },
   { id: 'shop_clerk', title: 'Mall Shop Assistant', location: 'city', pay: 2600, energyCost: 18, hungerCost: 11, desc: 'Assist customers & shelves' },
   { id: 'delivery_rider', title: 'Food Delivery Rider', location: 'city', pay: 3200, energyCost: 22, hungerCost: 14, desc: 'Bike parcels across avenues' },
   { id: 'rickshaw_run', title: 'CNG Rickshaw Driver', location: 'city', pay: 3800, energyCost: 23, hungerCost: 15, desc: 'City boulevard passenger drops' },
+  { id: 'security_patrol', title: 'Night Security Patrol', location: 'city', pay: 4100, energyCost: 21, hungerCost: 12, desc: 'Bank, tower & market night guard patrol' },
   { id: 'showroom_agent', title: 'Showroom Sales Agent', location: 'city', pay: 4600, energyCost: 20, hungerCost: 12, desc: 'Close used & new car deals' },
+  { id: 'vip_taxi', title: 'VIP Taxi / Careem Driver', location: 'city', pay: 5200, energyCost: 20, hungerCost: 13, desc: 'Car par 3 VIP sawariyan drop karein' },
   { id: 'office_clerk', title: 'City Tower Accounts', location: 'city', pay: 5400, energyCost: 22, hungerCost: 13, desc: 'Corporate desk job at plaza' },
 ];
 
@@ -278,8 +294,10 @@ export interface VehicleCatalogItem {
 export const VEHICLE_CATALOG: VehicleCatalogItem[] = [
   { id: 'v_bike', name: 'Honda 70cc Bike', type: 'bike', price: 0, desc: 'Fast & low fuel starter ride' },
   { id: 'c_rickshaw', name: 'CNG Auto-Rickshaw', type: 'rickshaw', price: 18000, desc: 'Great city work vehicle' },
+  { id: 'v_ybr', name: 'Yamaha YBR 125G', type: 'bike', price: 32000, desc: 'Stylish touring bike for city & village' },
   { id: 'v_tractor', name: 'Punjab Tractor', type: 'tractor', price: 45000, desc: 'Heavy village farm powerhouse' },
   { id: 'c_car', name: 'Pearl White Sedan', type: 'car', price: 85000, desc: 'Smooth family sedan' },
+  { id: 'c_suv', name: 'Black 4x4 SUV', type: 'car', price: 145000, desc: 'Luxury VIP SUV for grand city drive' },
 ];
 
 export interface ShowroomCarListing {
@@ -710,6 +728,7 @@ export const VILLAGE_MARKERS: MapMarker[] = [
   { id: 'v_chakki', label: 'Job: Chakki & Farm Helper', x: -46, z: -8.2, kind: 'jobs', jobId: 'farm_helper' },
   { id: 'v_godown', label: 'Job: Brickwork & Godown Mazdoor', x: -68.5, z: -46, kind: 'jobs', jobId: 'construction' },
   { id: 'v_dairy_job', label: 'Job: Dairy & Milk Delivery', x: 41, z: -10.0, kind: 'jobs', jobId: 'dairy_helper' },
+  { id: 'v_post_job', label: 'Job: Postman / Courier Rider', x: 16, z: -26, kind: 'jobs', jobId: 'post_rider' },
   { id: 'v_dairy_shop', label: 'Village Milk & Egg Shop', x: 41, z: -8.2, kind: 'dairy_shop' },
   { id: 'v_workshop', label: 'Kisan Auto Workshop (Repair)', x: -68.5, z: 16, kind: 'garage' },
   { id: 'v_agency', label: 'Kisan Motors (Bike/Tractor/Car)', x: -46, z: 57.5, kind: 'showroom' },
@@ -727,7 +746,9 @@ export const CITY_MARKERS: MapMarker[] = [
   { id: 'c_fastfood', label: 'Urban Burger & Pizza Hub', x: -13.6, z: 12, kind: 'shop' },
   { id: 'c_biryani', label: 'Bismillah Biryani & Karahi', x: 13.6, z: 12, kind: 'shop' },
   { id: 'c_bank', label: 'Indus Bank Branch', x: 13.6, z: -3, kind: 'shop' },
+  { id: 'c_security_job', label: 'Job: Night Security Patrol', x: -13.6, z: -32, kind: 'jobs', jobId: 'security_patrol' },
   { id: 'c_jobs', label: 'Job: Tower Accounts Clerk', x: 13.6, z: -34, kind: 'jobs', jobId: 'office_clerk' },
+  { id: 'c_vip_taxi', label: 'Job: VIP Taxi / Careem Driver', x: 13.6, z: -50, kind: 'jobs', jobId: 'vip_taxi' },
   { id: 'c_mandi', label: 'City Wholesale Mandi (+50%)', x: -17, z: 21.5, kind: 'mandi' },
   // West Auto, Furniture & Industrial Logistics Districts
   { id: 'c_furniture', label: 'Home Furniture Mall', x: -30, z: 4, kind: 'shop' },
@@ -738,11 +759,14 @@ export const CITY_MARKERS: MapMarker[] = [
   { id: 'c_new_cars', label: 'New Car Dealership Lot', x: -44, z: 27, kind: 'new_car_market' },
   { id: 'c_used_cars', label: 'Used Car Auction Yard (2× Flip)', x: -44, z: 40, kind: 'used_car_market' },
   { id: 'c_logistics', label: 'Job: Food Delivery Rider Hub', x: -67.5, z: -2, kind: 'jobs', jobId: 'delivery_rider' },
-  // East Residential, Dairy Market & Outer Fashion District
+  // East Residential, Dairy Market & Outer Fashion District (1.5×+ High Rent Homes!)
+  { id: 'c_city_home', label: 'City Family Home (Apna City Ghar)', x: 40.5, z: -3, kind: 'property' },
+  { id: 'c_johar_portion', label: 'Johar Town Portion (1.5× Rent)', x: 66.2, z: -32, kind: 'property' },
   { id: 'c_apt', label: 'Gulberg Apartment', x: 36, z: 12, kind: 'property' },
-  { id: 'c_house', label: 'Model Town House', x: 36, z: -18, kind: 'property' },
+  { id: 'c_house', label: 'Model Town House (1.5× Rent)', x: 36, z: -18, kind: 'property' },
   { id: 'c_dairy_shop', label: 'City Milk & Egg Market (+50%)', x: 39.5, z: -33, kind: 'dairy_shop' },
   { id: 'c_villa', label: 'DHA Luxury Villa', x: 36, z: -48, kind: 'property' },
+  { id: 'c_bahria_villa', label: 'Bahria Penthouse Villa', x: 39.5, z: -68.5, kind: 'property' },
   { id: 'c_outfit', label: 'Gulberg Garments (Outfits)', x: 67.2, z: -2, kind: 'outfit' },
   // North Outer Ring Highway
   { id: 'c_cafe', label: 'Pizza & Coffee Lounge', x: -56, z: -68.5, kind: 'shop' },
