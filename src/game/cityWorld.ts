@@ -17,11 +17,13 @@ import { createPakistaniCharacter, HumanCharacter } from './character';
 import { CharacterRole } from './characterLoader';
 import { ColliderBox, DrivableVehicle, InteractionZone, WorldContext } from './types';
 import { createExactGlbProp, mountExactGlb, WORLD_GLB } from './worldAssetLoader';
+import { buildScenicMapBorder } from './mapBorder';
+import { getGlbVehicleSpec } from './vehicleCatalog';
 
 function groundHeightAt(x: number, z: number): number {
   const ax = Math.abs(x);
   // Central Boulevard
-  if (ax <= 0.88 && z > -70 && z < 44) return 0.22;
+  if (ax <= 0.88 && z > -68 && z < 24) return 0.22;
   if (ax < 7.8) return 0.0;
   // Cross-Avenues (E-W connecting all 3 avenues)
   if (Math.abs(z - 16) < 4.6 || Math.abs(z + 18) < 4.6 || Math.abs(z + 48) < 4.6) return 0.0;
@@ -48,17 +50,26 @@ export function buildCityWorld(
     baseZ: number;
     range: number;
     speed: number;
+    curSpeed?: number;
     dir: number;
     phase: number;
     fixedYaw?: number;
   }> = [];
   const movingTraffic: Array<{
+    id: string;
+    modelId: string;
+    name: string;
     mesh: THREE.Group;
     driver: ReturnType<typeof createPakistaniCharacter>;
     pose: 'car' | 'rickshaw' | 'bike' | 'bus';
     axis?: 'x' | 'z';
     dir: 1 | -1;
     speed: number;
+    curSpeed?: number;
+    baseLane: number;
+    laneOffset: number;
+    waitTime: number;
+    hornCooldown: number;
     minZ: number;
     maxZ: number;
   }> = [];
@@ -86,12 +97,13 @@ export function buildCityWorld(
   apron.receiveShadow = true;
   group.add(apron);
 
-  // --- 2. Multi-Lane Urban Asphalt Boulevard ---
+  // --- 2. Multi-Lane Urban Asphalt Boulevard (trimmed flush to Outer Ring & GT Road!) ---
   const roadW = 15.6;
-  const roadLen = 180;
+  const roadLen = 132;
+  const roadCenterZ = -12;
   const asphalt = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(roadW, roadLen)), mats.asphalt);
   asphalt.rotation.x = -Math.PI * 0.5;
-  asphalt.position.set(0, 0.0, -24);
+  asphalt.position.set(0, 0.0, roadCenterZ);
   asphalt.receiveShadow = true;
   group.add(asphalt);
 
@@ -105,7 +117,7 @@ export function buildCityWorld(
     }),
   );
   const dashGeo = trackGeo(new THREE.PlaneGeometry(0.18, 2.8));
-  for (let z = -98; z <= 56; z += 6.2) {
+  for (let z = -68; z <= 46; z += 6.2) {
     for (const lx of [-4.2, 4.2]) {
       const dash = new THREE.Mesh(dashGeo, lineMat);
       dash.rotation.x = -Math.PI * 0.5;
@@ -122,37 +134,38 @@ export function buildCityWorld(
     group.add(stripe);
   }
 
-  // Central Landscaped Median Strip with Black & Yellow Pakistani Curb Stripes
-  const medianLen = 140;
+  // Central Landscaped Median Strip (stops cleanly at z = 24 so GT Road exit is wide open!)
+  const medianLen = 92;
+  const medianCenterZ = -22;
   const medianBase = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.75, 0.22, medianLen)), mats.curbStripe);
-  medianBase.position.set(0, 0.11, -24);
+  medianBase.position.set(0, 0.11, medianCenterZ);
   medianBase.receiveShadow = true;
   medianBase.castShadow = true;
   group.add(medianBase);
 
   const medianGrass = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(1.38, medianLen - 0.8)), mats.grassField);
   medianGrass.rotation.x = -Math.PI * 0.5;
-  medianGrass.position.set(0, 0.23, -24);
+  medianGrass.position.set(0, 0.23, medianCenterZ);
   group.add(medianGrass);
 
-  // Raised Sidewalks (West & East)
+  // Raised Sidewalks (West & East — aligned flush with outer ring roads!)
   for (const side of [-1, 1]) {
     const swW = 7.4;
     const swX = side * (roadW * 0.5 + swW * 0.5);
     const sw = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(swW, 0.18, roadLen)), mats.sidewalk);
-    sw.position.set(swX, 0.09, -24);
+    sw.position.set(swX, 0.09, roadCenterZ);
     sw.receiveShadow = true;
     group.add(sw);
 
     // Black & yellow painted curb edge
     const curb = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, 0.2, roadLen)), mats.curbStripe);
-    curb.position.set(side * (roadW * 0.5 + 0.1), 0.1, -24);
+    curb.position.set(side * (roadW * 0.5 + 0.1), 0.1, roadCenterZ);
     curb.receiveShadow = true;
     group.add(curb);
   }
 
   // --- 2b. OUTER AVENUES & 3 WIDE CROSS-STREETS (True Multi-District GTA City Grid!) ---
-  const sideAveGeo = trackGeo(new THREE.PlaneGeometry(10.4, 114));
+  const sideAveGeo = trackGeo(new THREE.PlaneGeometry(10.4, 124));
   for (const ax of [-36, 36]) {
     const ave = new THREE.Mesh(sideAveGeo, mats.asphalt);
     ave.rotation.x = -Math.PI * 0.5;
@@ -176,21 +189,21 @@ export function buildCityWorld(
   }
 
   // --- 2c. MASSIVE GTA 5-AVENUE OUTER RING HIGHWAYS (x = ±72, z = -74 / +50) ---
-  const outerNSGeo = trackGeo(new THREE.PlaneGeometry(11.0, 146));
+  const outerNSGeo = trackGeo(new THREE.PlaneGeometry(11.0, 134));
   for (const ox of [-72, 72]) {
     const oAve = new THREE.Mesh(outerNSGeo, mats.asphalt);
     oAve.rotation.x = -Math.PI * 0.5;
     oAve.position.set(ox, 0.008, -12);
     oAve.receiveShadow = true;
     group.add(oAve);
-    for (let z = -74; z <= 50; z += 9) {
+    for (let z = -70; z <= 46; z += 9) {
       const dash = new THREE.Mesh(dashGeo, lineMat);
       dash.rotation.x = -Math.PI * 0.5;
       dash.position.set(ox, 0.016, z);
       group.add(dash);
     }
   }
-  const outerEWGeo = trackGeo(new THREE.PlaneGeometry(164, 10.6));
+  const outerEWGeo = trackGeo(new THREE.PlaneGeometry(156, 10.6));
   for (const oz of [-74, 50]) {
     const oCross = new THREE.Mesh(outerEWGeo, mats.asphalt);
     oCross.rotation.x = -Math.PI * 0.5;
@@ -199,27 +212,27 @@ export function buildCityWorld(
     group.add(oCross);
   }
 
-  // --- DEDICATED CITY -> VILLAGE GT ROAD HIGHWAY (x = 0, z = 24..88, seamless drive-through!) ---
-  const gtRoadC = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(11.8, 64)), mats.asphalt);
+  // --- DEDICATED CITY -> VILLAGE GT ROAD HIGHWAY (x = 0, z = 24..80, seamless drive-through!) ---
+  const gtRoadC = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(11.8, 56)), mats.asphalt);
   gtRoadC.rotation.x = -Math.PI * 0.5;
-  gtRoadC.position.set(0, 0.02, 56);
+  gtRoadC.position.set(0, 0.02, 52);
   gtRoadC.receiveShadow = true;
   group.add(gtRoadC);
 
   const gtAmberMatC = trackMat(new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.72, polygonOffset: true, polygonOffsetFactor: -2 }));
-  for (let z = 28; z <= 82; z += 5.8) {
+  for (let z = 28; z <= 76; z += 5.8) {
     const dash = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.24, 3.0)), lineMat);
     dash.rotation.x = -Math.PI * 0.5;
     dash.position.set(0, 0.032, z);
     group.add(dash);
   }
   for (const side of [-1, 1]) {
-    const curb = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.45, 0.16, 64)), mats.curbStripe);
-    curb.position.set(side * 6.1, 0.08, 56);
+    const curb = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.45, 0.16, 56)), mats.curbStripe);
+    curb.position.set(side * 6.1, 0.08, 52);
     group.add(curb);
-    const edge = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.16, 62)), gtAmberMatC);
+    const edge = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.16, 54)), gtAmberMatC);
     edge.rotation.x = -Math.PI * 0.5;
-    edge.position.set(side * 5.3, 0.03, 56);
+    edge.position.set(side * 5.3, 0.03, 52);
     group.add(edge);
   }
 
@@ -423,9 +436,8 @@ export function buildCityWorld(
     );
     glowingWindows.push(signMat);
     const sign = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w - 0.6, 1.35, 0.18)), signMat);
-    sign.position.set(0, 3.8, d * 0.5 + 0.72);
+    sign.position.set(0, 3.8, d * 0.5 + 0.36);
     sign.castShadow = false;
-    sign.userData.keepOnGlbSwap = true;
     b.add(sign);
 
     // Concrete overhang canopy above ground shop
@@ -482,24 +494,8 @@ export function buildCityWorld(
     tank.position.set(-w * 0.26, totalH + 1.6, -d * 0.2);
     b.add(tank);
 
-    // Upgrade plaza / bazaar shop with matching uploaded GLB model (Urdu sign stays on front!)
-    let plazaGlb: string = WORLD_GLB.largeTownHouse;
-    if (/bakery|cafe|biryani|burger|pizza/i.test(signTitle)) {
-      plazaGlb = WORLD_GLB.bakery;
-    } else if (/electronics|garment|pharmacy|mart|furniture/i.test(signTitle)) {
-      plazaGlb = WORLD_GLB.shop;
-    } else if (/cargo|depot|petrol|terminal/i.test(signTitle)) {
-      plazaGlb = WORLD_GLB.smallBuilding;
-    } else if (floors >= 5 || /tower|hotel|hospital|heights|residency/i.test(signTitle)) {
-      plazaGlb = WORLD_GLB.bigBuilding;
-    } else if (floors <= 3) {
-      plazaGlb = WORLD_GLB.townHouse;
-    }
-    mountExactGlb(b, plazaGlb, {
-      maxFootprint: { w: w + 0.4, d: d + 0.4 },
-      targetHeight: Math.min(totalH, 13.5),
-    });
-
+    // Keep authentic open-front City commercial plazas so every glass door, signboard
+    // and front interaction ring match cleanly with zero back-side interaction!
     group.add(b);
     const halfX = Math.abs(Math.cos(rotY)) * (w * 0.5) + Math.abs(Math.sin(rotY)) * (d * 0.5);
     const halfZ = Math.abs(Math.sin(rotY)) * (w * 0.5) + Math.abs(Math.cos(rotY)) * (d * 0.5);
@@ -594,27 +590,19 @@ export function buildCityWorld(
   gantry.add(board);
   group.add(gantry);
 
-  // --- 5. Boulevard Street Lamps, Traffic Signal & Median Trees ---
+  // --- 5. Boulevard Street Lamps & Traffic Signal (clean sleek median — no overhanging tree trunks!) ---
   for (let z = 14; z >= -54; z -= 17) {
     const lamp = buildStreetLamp(mats, true);
     lamp.position.set(0, 0.2, z);
     group.add(lamp);
-
-    if (z % 2 !== 0) {
-      const palm = buildDatePalm(mats, 800 + Math.abs(z) * 13, 6.8);
-      palm.position.set(0, 0.2, z + 8.5);
-      group.add(palm);
-    } else {
-      const ficus = buildBroadleafTree(mats, 900 + Math.abs(z) * 17, 0.72, 0.72);
-      ficus.position.set(0, 0.2, z + 8.5);
-      group.add(ficus);
-    }
+    colliders.push({ minX: -0.26, maxX: 0.26, minZ: z - 0.26, maxZ: z + 0.26 });
   }
 
   // Traffic signal at zebra crossing
   const signal = buildTrafficSignal(mats);
   signal.position.set(-8.6, 0.18, -2.5);
   group.add(signal);
+  colliders.push({ minX: -8.88, maxX: -8.32, minZ: -2.78, maxZ: -2.22 });
 
   // --- 6. Parked GLB Vehicles (All loaded strictly from /models/) ---
   const parkedCars: Array<{
@@ -652,6 +640,7 @@ export function buildCityWorld(
   r2.position.set(-5.4, 0, -21.2);
   r2.rotation.y = Math.PI - 0.1;
   group.add(r2);
+  colliders.push({ minX: -5.4 - 1.15, maxX: -5.4 + 1.15, minZ: -21.2 - 2.35, maxZ: -21.2 + 2.35 });
 
   // Parked YBR 125 Bike near bakery (GLB)
   const bike = buildVehicleById('ybr_125');
@@ -680,37 +669,37 @@ export function buildCityWorld(
     y?: number;
     fixedYaw?: number;
   }> = [
-    // Central Boulevard West Sidewalk (x = -10.4..-11.6, strictly clear of planters at -13.2 & road at -7.8!)
-    { x: -10.6, baseZ: -1, range: 10, speed: 1.15, dir: -1, kameez: '#4c5f72', shalwar: '#405060', casual: false, beard: true, role: 'man' },
-    { x: -11.4, baseZ: -10, range: 8, speed: 1.08, dir: 1, kameez: '#b8a994', shalwar: '#a69884', casual: false, beard: false, role: 'woman' },
-    { x: -10.8, baseZ: -28, range: 8, speed: 1.2, dir: -1, kameez: '#3b4a42', shalwar: '#282c32', casual: true, beard: false, role: 'woman' },
-    { x: -11.2, baseZ: 8, range: 3.5, speed: 1.02, dir: -1, kameez: '#46525c', shalwar: '#3b454d', casual: false, beard: true, role: 'man' },
-    { x: -10.5, baseZ: 18, range: 7, speed: 1.04, dir: -1, kameez: '#8c3f52', shalwar: '#6b2f3f', casual: false, beard: false, role: 'woman' },
-    { x: -11.5, baseZ: -19, range: 7, speed: 1.1, dir: 1, kameez: '#355c7d', shalwar: '#2b4a64', casual: true, beard: true, role: 'man' },
-    { x: -10.9, baseZ: -44, range: 8, speed: 1.06, dir: 1, kameez: '#5d4a6e', shalwar: '#4b3b59', casual: false, beard: false, role: 'woman' },
+    // Central Boulevard West Sidewalk (long natural walking routes clear of planters & road!)
+    { x: -10.6, baseZ: -12, range: 28, speed: 1.15, dir: -1, kameez: '#4c5f72', shalwar: '#405060', casual: false, beard: true, role: 'man' },
+    { x: -11.4, baseZ: -18, range: 26, speed: 1.08, dir: 1, kameez: '#b8a994', shalwar: '#a69884', casual: false, beard: false, role: 'woman' },
+    { x: -10.8, baseZ: -28, range: 24, speed: 1.2, dir: -1, kameez: '#3b4a42', shalwar: '#282c32', casual: true, beard: false, role: 'woman' },
+    { x: -11.2, baseZ: 4, range: 22, speed: 1.04, dir: -1, kameez: '#46525c', shalwar: '#3b454d', casual: false, beard: true, role: 'man' },
+    { x: -10.5, baseZ: 12, range: 20, speed: 1.06, dir: -1, kameez: '#8c3f52', shalwar: '#6b2f3f', casual: false, beard: false, role: 'woman' },
+    { x: -11.5, baseZ: -22, range: 24, speed: 1.1, dir: 1, kameez: '#355c7d', shalwar: '#2b4a64', casual: true, beard: true, role: 'man' },
+    { x: -10.9, baseZ: -38, range: 24, speed: 1.08, dir: 1, kameez: '#5d4a6e', shalwar: '#4b3b59', casual: false, beard: false, role: 'woman' },
     // Central Boulevard East Sidewalk (x = +10.4..+11.6)
-    { x: 10.6, baseZ: 1, range: 9, speed: 1.12, dir: -1, kameez: '#d4cfc2', shalwar: '#c7c1b4', casual: false, beard: true, role: 'man' },
-    { x: 11.4, baseZ: -9, range: 8, speed: 1.18, dir: 1, kameez: '#6e5c52', shalwar: '#36393f', casual: true, beard: false, role: 'woman' },
-    { x: 10.8, baseZ: -28, range: 8, speed: 1.08, dir: -1, kameez: '#556558', shalwar: '#4b594d', casual: false, beard: true, role: 'man' },
-    { x: 11.4, baseZ: -38, range: 5.5, speed: 1.14, dir: 1, kameez: '#7d4b44', shalwar: '#2c2f36', casual: true, beard: false, role: 'woman' },
-    { x: 10.7, baseZ: 16, range: 7, speed: 1.05, dir: -1, kameez: '#2e6f65', shalwar: '#245850', casual: false, beard: false, role: 'woman' },
-    { x: 11.5, baseZ: -18, range: 6, speed: 1.08, dir: 1, kameez: '#4a5568', shalwar: '#384152', casual: true, beard: true, role: 'man' },
-    { x: 10.9, baseZ: -52, range: 8, speed: 1.02, dir: 1, kameez: '#b07b6e', shalwar: '#8f6257', casual: false, beard: false, role: 'woman' },
+    { x: 10.6, baseZ: -10, range: 28, speed: 1.12, dir: -1, kameez: '#d4cfc2', shalwar: '#c7c1b4', casual: false, beard: true, role: 'man' },
+    { x: 11.4, baseZ: -16, range: 26, speed: 1.18, dir: 1, kameez: '#6e5c52', shalwar: '#36393f', casual: true, beard: false, role: 'woman' },
+    { x: 10.8, baseZ: -28, range: 24, speed: 1.08, dir: -1, kameez: '#556558', shalwar: '#4b594d', casual: false, beard: true, role: 'man' },
+    { x: 11.4, baseZ: -34, range: 22, speed: 1.14, dir: 1, kameez: '#7d4b44', shalwar: '#2c2f36', casual: true, beard: false, role: 'woman' },
+    { x: 10.7, baseZ: 6, range: 22, speed: 1.06, dir: -1, kameez: '#2e6f65', shalwar: '#245850', casual: false, beard: false, role: 'woman' },
+    { x: 11.5, baseZ: -20, range: 24, speed: 1.08, dir: 1, kameez: '#4a5568', shalwar: '#384152', casual: true, beard: true, role: 'man' },
+    { x: 10.9, baseZ: -42, range: 22, speed: 1.04, dir: 1, kameez: '#b07b6e', shalwar: '#8f6257', casual: false, beard: false, role: 'woman' },
     // Daily-life City NPCs neatly positioned at their shops, park & sidewalks!
     { x: -17.5, baseZ: 23.2, range: 0, speed: 0, dir: -1, kameez: '#1d6a3e', shalwar: '#175230', casual: false, beard: true, role: 'man' }, // City Mandi merchant
     { x: 41.8, baseZ: -33.0, range: 0, speed: 0, dir: -1, kameez: '#1d5a8a', shalwar: '#17486e', casual: false, beard: false, role: 'man' }, // City Dairy seller
     { x: 25.4, baseZ: 28.0, range: 5.5, speed: 0.92, dir: 1, kameez: '#b8a48b', shalwar: '#998770', casual: false, beard: true, role: 'man', y: 0.04 }, // Park stroller (east of fountain)
     { x: 18.6, baseZ: 26.0, range: 5.0, speed: 0.95, dir: -1, kameez: '#9c4e6b', shalwar: '#7a3c53', casual: false, beard: false, role: 'woman', y: 0.04 }, // Park stroller (west of fountain)
     { x: 27.6, baseZ: 31.0, range: 3.5, speed: 0.9, dir: 1, kameez: '#3f6212', shalwar: '#365314', casual: false, beard: true, role: 'man', y: 0.04 }, // Park Mosque visitor
-    { x: 39.8, baseZ: -3.0, range: 9, speed: 1.08, dir: -1, kameez: '#566b7d', shalwar: '#485968', casual: false, beard: false, role: 'woman', y: 0.04 }, // East Residential sidewalk walker
-    { x: 39.8, baseZ: -20.0, range: 8, speed: 1.02, dir: 1, kameez: '#4f46e5', shalwar: '#3730a3', casual: true, beard: true, role: 'man', y: 0.04 }, // East Residential extra walker
+    { x: 39.8, baseZ: -12.0, range: 24, speed: 1.08, dir: -1, kameez: '#566b7d', shalwar: '#485968', casual: false, beard: false, role: 'woman', y: 0.04 }, // East Residential sidewalk walker
+    { x: 39.8, baseZ: -26.0, range: 24, speed: 1.04, dir: 1, kameez: '#4f46e5', shalwar: '#3730a3', casual: true, beard: true, role: 'man', y: 0.04 }, // East Residential extra walker
     // Outer ring, Cricket Ground & Industrial District active NPCs!
-    { x: 48.0, baseZ: 32.0, range: 4.5, speed: 1.25, dir: 1, kameez: '#dcd6c8', shalwar: '#28303b', casual: true, beard: false, role: 'man', y: 0.04 }, // Cricket player
-    { x: 60.0, baseZ: 32.0, range: 4.5, speed: 1.18, dir: -1, kameez: '#2e6e48', shalwar: '#264d36', casual: true, beard: true, role: 'man', y: 0.04 }, // Cricket fielder
-    { x: 65.5, baseZ: -8.0, range: 14, speed: 1.12, dir: -1, kameez: '#4b5c6e', shalwar: '#3d4c5c', casual: false, beard: true, role: 'man', y: 0.04 }, // East outer avenue walker
-    { x: 65.5, baseZ: -24.0, range: 10, speed: 1.0, dir: 1, kameez: '#8b4c70', shalwar: '#6f3b58', casual: false, beard: false, role: 'woman', y: 0.04 }, // East outer fashion shopper
-    { x: -65.5, baseZ: -12.0, range: 14, speed: 1.15, dir: 1, kameez: '#8f6b47', shalwar: '#3a3430', casual: true, beard: false, role: 'man', y: 0.04 }, // West industrial worker
-    { x: -30.5, baseZ: 24.0, range: 10, speed: 1.04, dir: -1, kameez: '#2f6f6a', shalwar: '#255753', casual: false, beard: false, role: 'woman', y: 0.04 }, // West dealership shopper
+    { x: 48.0, baseZ: 32.0, range: 10.0, speed: 1.25, dir: 1, kameez: '#dcd6c8', shalwar: '#28303b', casual: true, beard: false, role: 'man', y: 0.04 }, // Cricket player
+    { x: 60.0, baseZ: 32.0, range: 10.0, speed: 1.18, dir: -1, kameez: '#2e6e48', shalwar: '#264d36', casual: true, beard: true, role: 'man', y: 0.04 }, // Cricket fielder
+    { x: 65.5, baseZ: -14.0, range: 28, speed: 1.12, dir: -1, kameez: '#4b5c6e', shalwar: '#3d4c5c', casual: false, beard: true, role: 'man', y: 0.04 }, // East outer avenue walker
+    { x: 65.5, baseZ: -26.0, range: 24, speed: 1.02, dir: 1, kameez: '#8b4c70', shalwar: '#6f3b58', casual: false, beard: false, role: 'woman', y: 0.04 }, // East outer fashion shopper
+    { x: -65.5, baseZ: -16.0, range: 28, speed: 1.15, dir: 1, kameez: '#8f6b47', shalwar: '#3a3430', casual: true, beard: false, role: 'man', y: 0.04 }, // West industrial worker
+    { x: -30.5, baseZ: 20.0, range: 24, speed: 1.06, dir: -1, kameez: '#2f6f6a', shalwar: '#255753', casual: false, beard: false, role: 'woman', y: 0.04 }, // West dealership shopper
     // North Ring Hospital & Pharmacy Walkers
     { x: 16.0, baseZ: -68.2, range: 0, speed: 0, dir: -1, kameez: '#9f4f64', shalwar: '#7d3d4e', casual: false, beard: false, role: 'woman', y: 0.04, fixedYaw: Math.PI }, // Hospital visitor
     { x: 48.0, baseZ: -68.2, range: 0, speed: 0, dir: -1, kameez: '#4a5568', shalwar: '#2d3748', casual: true, beard: true, role: 'man', y: 0.04, fixedYaw: Math.PI }, // Pharmacy visitor
@@ -730,8 +719,9 @@ export function buildCityWorld(
       casualTrousers: p.casual,
       isNpc: true,
       role: p.role,
+      scope: 'city',
       variantSeed: idx,
-      scale: p.role === 'woman' ? 0.94 + (idx % 2) * 0.03 : 0.96 + (idx % 3) * 0.03,
+      scale: p.role === 'woman' ? 0.98 : 1.0,
     });
     npc.root.position.set(p.x, p.y ?? 0.18, p.baseZ);
     if (p.fixedYaw !== undefined) {
@@ -887,8 +877,8 @@ export function buildCityWorld(
     pGroup.add(door);
     if (glbFilename) {
       mountExactGlb(pGroup, glbFilename, {
-        maxFootprint: { w: w + 0.6, d: d + 0.6 },
-        targetHeight: Math.max(h, 6.8),
+        maxFootprint: { w: w + 0.4, d: d + 0.4 },
+        targetHeight: Math.min(Math.max(h, 6.2), 8.2),
         yawOffset: facing === '+x' ? Math.PI * 0.5 : facing === '-x' ? -Math.PI * 0.5 : Math.PI,
       });
     }
@@ -906,22 +896,23 @@ export function buildCityWorld(
   const pLineMat = trackMat(new THREE.MeshBasicMaterial({ color: 0xf8fafc }));
   const pCurbMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.72 }));
   const pAsphaltMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x262b32, roughness: 0.88 }));
-  const addCityParkingBay = (px: number, pz: number, rotY: number, parkedVehicleId?: string) => {
+  const addCityParkingBay = (px: number, pz: number, rotY: number, parkedVehicleId?: string, padWidth = 3.2) => {
     const bay = new THREE.Group();
     bay.position.set(px, 0.035, pz);
     bay.rotation.y = rotY;
-    const pad = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(3.2, 5.6)), pAsphaltMat);
+    const pad = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(padWidth, 5.6)), pAsphaltMat);
     pad.rotation.x = -Math.PI * 0.5;
     pad.receiveShadow = true;
     bay.add(pad);
     // Crisp white stall lines (left, right, back)
-    for (const sx of [-1.48, 1.48]) {
+    const halfLine = padWidth * 0.5 - 0.12;
+    for (const sx of [-halfLine, halfLine]) {
       const side = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.12, 5.2)), pLineMat);
       side.rotation.x = -Math.PI * 0.5;
       side.position.set(sx, 0.01, 0);
       bay.add(side);
     }
-    const back = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(3.08, 0.14)), pLineMat);
+    const back = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(padWidth - 0.12, 0.14)), pLineMat);
     back.rotation.x = -Math.PI * 0.5;
     back.position.set(0, 0.01, -2.55);
     bay.add(back);
@@ -945,7 +936,7 @@ export function buildCityWorld(
   addCityParkingBay(57.2, -18.0, 0, 'extra_car');               // Model Town House
   addCityParkingBay(60.5, -24.2, Math.PI * 0.5, 'hatchback');   // Johar Town Portion
   addCityParkingBay(48.0, -38.8, Math.PI * 0.5, 'range_rover'); // DHA Luxury Villa
-  addCityParkingBay(28.8, -62.0, 0, 'nissan_gtr');              // Bahria Penthouse Villa
+  addCityParkingBay(30.75, -62.0, 0, 'nissan_gtr', 2.8);        // Bahria Penthouse Villa (centered clear of Hospital!)
 
   // --- WEST AUTO & INDUSTRIAL DISTRICT: OPEN WALK-IN Khan Autos Showroom & Repair Garage ---
   // 1) OPEN WALK-IN KHAN AUTOS SHOWROOM (-48, -18, facing +X toward avenue x = -36!)
@@ -1022,7 +1013,7 @@ export function buildCityWorld(
       { x: 6.4, z: -4.8, modelId: 'range_rover' },
       { x: 6.4, z: 0.0, modelId: 'dodge_charger' },
       { x: 6.4, z: 4.8, modelId: 'suv' },
-      { x: -1.4, z: -3.2, modelId: 'sedan_car' },
+      { x: 1.5, z: -3.9, modelId: 'sedan_car' },
       { x: 2.2, z: 4.6, modelId: 'ybr_125' },
     ];
     outsideShowCars.forEach((oc) => {
@@ -1204,15 +1195,15 @@ export function buildCityWorld(
       }
     }
     const newColors: Array<{ x: number; modelId: string }> = [
-      { x: -5.4, modelId: 'range_rover' },
-      { x: -1.8, modelId: 'nissan_gtr' },
+      { x: -5.6, modelId: 'range_rover' },
+      { x: -1.9, modelId: 'nissan_gtr' },
       { x: 1.8, modelId: 'dodge_charger' },
-      { x: 5.2, modelId: 'suv' },
+      { x: 5.5, modelId: 'suv' },
     ];
     newColors.forEach((nc) => {
       const car = buildVehicleById(nc.modelId);
-      car.position.set(nc.x, 0.12, 0.2);
-      car.rotation.y = Math.PI * 0.5;
+      car.position.set(nc.x, 0.12, 0.0);
+      car.rotation.y = 0; // Side-by-side clean row — zero overlap!
       nLot.add(car);
     });
     const nSignTex = trackTex(createSignboardTexture({
@@ -1265,15 +1256,15 @@ export function buildCityWorld(
       uLot.add(sideRail);
     }
     const usedColors: Array<{ x: number; modelId: string }> = [
-      { x: -5.4, modelId: 'hatchback' },
-      { x: -1.8, modelId: 'extra_car' },
+      { x: -5.6, modelId: 'hatchback' },
+      { x: -1.9, modelId: 'extra_car' },
       { x: 1.8, modelId: 'taxi' },
-      { x: 5.2, modelId: 'sedan_car' },
+      { x: 5.5, modelId: 'sedan_car' },
     ];
     usedColors.forEach((uc) => {
       const car = buildVehicleById(uc.modelId);
       car.position.set(uc.x, 0.12, 0.0);
-      car.rotation.y = Math.PI * 0.5;
+      car.rotation.y = 0; // Side-by-side clean row — zero overlap!
       uLot.add(car);
     });
     const uSignTex = trackTex(createSignboardTexture({
@@ -1342,6 +1333,7 @@ export function buildCityWorld(
   );
   ftnWater.position.set(22, 0.42, 28);
   group.add(ftnWater);
+  colliders.push({ minX: 22 - 2.35, maxX: 22 + 2.35, minZ: 28 - 2.35, maxZ: 28 + 2.35 });
 
   // --- City Park Mosque (Bang Luang Mosque GLB) cleanly between fountain & z=50 highway ---
   const cityMosque = createExactGlbProp(WORLD_GLB.mosque, {
@@ -1353,10 +1345,10 @@ export function buildCityWorld(
   group.add(cityMosque);
   colliders.push({ minX: 16.3, maxX: 27.7, minZ: 34.6, maxZ: 43.8 });
 
-  // --- City Park & Central Boulevard Benches (GLB) ---
+  // --- City Park & Central Boulevard Benches (GLB, clear of pedestrian walking lanes) ---
   const cBenchSpots: Array<{ x: number; z: number; rotY: number; idx: number }> = [
-    { x: 18.0, z: 28.0, rotY: Math.PI * 0.5, idx: 0 },
-    { x: 26.0, z: 28.0, rotY: -Math.PI * 0.5, idx: 1 },
+    { x: 16.6, z: 28.0, rotY: Math.PI * 0.5, idx: 0 },
+    { x: 27.4, z: 28.0, rotY: -Math.PI * 0.5, idx: 1 },
     { x: 22.0, z: 22.4, rotY: 0, idx: 0 },
     { x: -12.6, z: 6.0, rotY: Math.PI * 0.5, idx: 1 },
     { x: 12.6, z: 6.0, rotY: -Math.PI * 0.5, idx: 0 },
@@ -1373,12 +1365,19 @@ export function buildCityWorld(
     });
     bench.position.set(b.x, b.x > 15 ? 0.04 : 0.18, b.z);
     group.add(bench);
+    const alongZ = Math.abs(Math.sin(b.rotY)) > 0.5;
+    colliders.push({
+      minX: b.x - (alongZ ? 0.42 : 0.85),
+      maxX: b.x + (alongZ ? 0.42 : 0.85),
+      minZ: b.z - (alongZ ? 0.85 : 0.42),
+      maxZ: b.z + (alongZ ? 0.85 : 0.42),
+    });
   });
 
-  // --- City Park Flowering Bushes & Lush Grass Patches (no shadows on grass) ---
+  // --- City Park Flowering Bushes & Lush Grass Patches (clear of Mosque corners, no shadows on grass) ---
   const cParkBushes: Array<[number, number, number]> = [
-    [17.2, 21.4, 1.0], [26.8, 21.4, 1.0], [17.2, 34.4, 0.95], [26.8, 34.4, 0.95],
-    [15.2, 34.4, 1.0], [28.8, 34.4, 1.0],
+    [17.2, 21.4, 1.0], [26.8, 21.4, 1.0], [14.8, 34.0, 0.95], [29.2, 34.0, 0.95],
+    [14.8, 39.2, 1.0], [29.2, 39.2, 1.0],
   ];
   cParkBushes.forEach(([bx, bz, bh]) => {
     const b = createExactGlbProp(WORLD_GLB.bush, {
@@ -1388,6 +1387,7 @@ export function buildCityWorld(
     });
     b.position.set(bx, 0.04, bz);
     group.add(b);
+    colliders.push({ minX: bx - 0.46, maxX: bx + 0.46, minZ: bz - 0.46, maxZ: bz + 0.46 });
   });
   const cParkGrass: Array<[number, number]> = [
     [18.2, 23.4], [25.8, 23.4], [18.2, 32.8], [25.8, 32.8],
@@ -1653,6 +1653,7 @@ export function buildCityWorld(
       casualTrousers: cfg.casual ?? true,
       isNpc: true,
       role: i === 5 ? 'woman' : 'man',
+      scope: 'city',
       variantSeed: i + 30,
       scale: 0.96,
     });
@@ -1744,8 +1745,9 @@ export function buildCityWorld(
       scale: 0.94,
     });
     if (ts.pose === 'bike') {
-      driver.root.position.set(0, 0.72, -0.24);
+      driver.root.position.set(0, 0.78, -0.18);
       driver.root.visible = true;
+      driver.updatePose('bike', 0.016, 0, 0);
     } else {
       // Hide NPC driver inside enclosed GLB cars/taxi/bus so heads never poke through roofs!
       driver.root.visible = false;
@@ -1753,8 +1755,33 @@ export function buildCityWorld(
     driver.root.userData.keepOnGlbSwap = true;
     mesh.add(driver.root);
     group.add(mesh);
-    movingTraffic.push({ mesh, driver, pose: ts.pose, axis: ts.axis, dir: ts.dir, speed: ts.speed, minZ: ts.min, maxZ: ts.max });
+    const vSpec = getGlbVehicleSpec(ts.modelId);
+    movingTraffic.push({
+      id: `c_traf_${idx}`,
+      modelId: ts.modelId,
+      name: vSpec?.name ?? ts.modelId,
+      mesh,
+      driver,
+      pose: ts.pose,
+      axis: ts.axis,
+      dir: ts.dir,
+      speed: ts.speed,
+      baseLane: ts.axis === 'x' ? ts.z : ts.x,
+      laneOffset: 0,
+      waitTime: 0,
+      hornCooldown: 0.9 + idx * 0.3,
+      minZ: ts.min,
+      maxZ: ts.max,
+    });
   });
+
+  // Scenic Margalla-style mountain range, highway valley pass, barriers & soaring birds
+  const scenicBorder = buildScenicMapBorder({
+    theme: 'city',
+    passDir: 'south',
+    bounds: { minX: -84, maxX: 84, minZ: -86, maxZ: 76 },
+  });
+  group.add(scenicBorder.group);
 
   // --- Crisp Ground Interaction Rings Outside Every City Business & Home ---
   const addCitySpotRing = (x: number, z: number, colorHex: number, radius = 1.45, y = 0.21) => {
@@ -1813,6 +1840,7 @@ export function buildCityWorld(
   );
   bench.position.set(-53.2, 0.56, -29.6);
   group.add(bench);
+  colliders.push({ minX: -53.75, maxX: -52.65, minZ: -30.65, maxZ: -28.55 });
   const tyreStackMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x222428, roughness: 0.92 }));
   for (let i = 0; i < 3; i++) {
     const tyre = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.28, 0.11, 8, 16)), tyreStackMat);
@@ -1820,6 +1848,7 @@ export function buildCityWorld(
     tyre.position.set(-51.8, 0.24 + i * 0.22, -29.0);
     group.add(tyre);
   }
+  colliders.push({ minX: -52.2, maxX: -51.4, minZ: -29.4, maxZ: -28.6 });
 
   return {
     group,
@@ -1831,7 +1860,7 @@ export function buildCityWorld(
     spawn: { x: -9.6, z: 12.2, yaw: Math.PI },
     cameraYaw: -0.22,
     getDynamicObstacles: () => {
-      const list: Array<{ x: number; z: number; rx: number; rz: number }> = [];
+      const list: Array<{ x: number; z: number; rx: number; rz: number; kind?: 'vehicle' | 'npc'; id?: string }> = [];
       for (const tc of movingTraffic) {
         const alongX = tc.axis === 'x';
         const halfLen = tc.pose === 'bus' ? 4.2 : tc.pose === 'bike' ? 1.05 : tc.pose === 'rickshaw' ? 2.1 : 2.25;
@@ -1841,52 +1870,335 @@ export function buildCityWorld(
           z: tc.mesh.position.z,
           rx: alongX ? halfLen : halfWid,
           rz: alongX ? halfWid : halfLen,
+          kind: 'vehicle',
+        });
+      }
+      for (const p of pedestrians) {
+        list.push({
+          x: p.char.root.position.x,
+          z: p.char.root.position.z,
+          rx: 0.34,
+          rz: 0.34,
+          kind: 'npc',
         });
       }
       return list;
     },
-    update: (elapsed, delta, lampGlow) => {
+    getNearestTrafficVehicle: (x, z, maxDist) => {
+      let best: { id: string; name: string; type: 'bike' | 'tractor' | 'rickshaw' | 'car'; x: number; z: number; dist: number } | null = null;
+      for (const tc of movingTraffic) {
+        const d = Math.hypot(tc.mesh.position.x - x, tc.mesh.position.z - z);
+        if (d <= maxDist && (!best || d < best.dist)) {
+          const spec = getGlbVehicleSpec(tc.modelId);
+          best = {
+            id: tc.id,
+            name: tc.name,
+            type: spec?.physicsType ?? (tc.pose === 'bike' ? 'bike' : tc.pose === 'rickshaw' ? 'rickshaw' : 'car'),
+            x: tc.mesh.position.x,
+            z: tc.mesh.position.z,
+            dist: d,
+          };
+        }
+      }
+      return best;
+    },
+    hijackTrafficVehicle: (id) => {
+      const idx = movingTraffic.findIndex((t) => t.id === id);
+      if (idx < 0) return null;
+      const [tc] = movingTraffic.splice(idx, 1);
+      const spec = getGlbVehicleSpec(tc.modelId);
+      const yaw = tc.mesh.rotation.y;
+      const sideDist = tc.pose === 'bike' ? 1.15 : tc.pose === 'bus' ? 1.85 : 1.55;
+      let dropX = THREE.MathUtils.clamp(tc.mesh.position.x + Math.cos(yaw) * sideDist, -82, 82);
+      let dropZ = THREE.MathUtils.clamp(tc.mesh.position.z - Math.sin(yaw) * sideDist, -84, 74);
+      for (const b of colliders) {
+        if (dropX > b.minX - 0.5 && dropX < b.maxX + 0.5 && dropZ > b.minZ - 0.5 && dropZ < b.maxZ + 0.5) {
+          dropX = THREE.MathUtils.clamp(tc.mesh.position.x - Math.cos(yaw) * sideDist, -82, 82);
+          dropZ = THREE.MathUtils.clamp(tc.mesh.position.z + Math.sin(yaw) * sideDist, -84, 74);
+          break;
+        }
+      }
+      tc.mesh.remove(tc.driver.root);
+      tc.driver.root.position.set(dropX, groundHeightAt(dropX, dropZ), dropZ);
+      tc.driver.root.rotation.set(0, Math.atan2(tc.mesh.position.x - dropX, tc.mesh.position.z - dropZ), 0);
+      tc.driver.root.visible = true;
+      tc.driver.updatePose('stand', 0.016, 0, 0);
+      group.add(tc.driver.root);
+      pedestrians.push({
+        char: tc.driver,
+        x: dropX,
+        baseZ: dropZ,
+        range: 0,
+        speed: 0,
+        dir: 1,
+        phase: 0,
+        fixedYaw: tc.driver.root.rotation.y,
+      });
+      const drv: DrivableVehicle = {
+        id: tc.id,
+        name: spec?.name ?? tc.name,
+        type: spec?.physicsType ?? (tc.pose === 'bike' ? 'bike' : tc.pose === 'rickshaw' ? 'rickshaw' : 'car'),
+        mesh: tc.mesh,
+        x: tc.mesh.position.x,
+        z: tc.mesh.position.z,
+        yaw,
+        speed: 0,
+        maxSpeed: spec?.maxSpeed ?? 16.5,
+        accel: spec?.accel ?? 12.0,
+        turnRate: spec?.turnRate ?? 2.0,
+        fuel: 82,
+        heavyHorn: spec?.heavyHorn,
+        cameraDist: spec?.cameraDist ?? 6.8,
+        cameraHeight: spec?.cameraHeight ?? 2.1,
+        seatOffset: spec?.seatOffset ?? { x: 0, y: 0.44, z: -0.08 },
+      };
+      vehicles.push(drv);
+      return drv;
+    },
+    update: (elapsed, delta, lampGlow, actorState) => {
       mats.lampEmissive.emissiveIntensity = 0.25 + lampGlow * 1.4;
       for (const wm of glowingWindows) {
         wm.emissiveIntensity = 0.14 + lampGlow * 0.72;
       }
-      for (const tc of movingTraffic) {
-        if (tc.axis === 'x') {
-          tc.mesh.position.x += tc.dir * tc.speed * delta;
-          if (tc.dir > 0 && tc.mesh.position.x > tc.maxZ) tc.mesh.position.x = tc.minZ;
-          if (tc.dir < 0 && tc.mesh.position.x < tc.minZ) tc.mesh.position.x = tc.maxZ;
+
+      const overlapsAhead = (
+        ax: number,
+        az: number,
+        halfLen: number,
+        halfWid: number,
+        axis: 'x' | 'z',
+        dir: 1 | -1,
+        lookAhead: number,
+        bx: number,
+        bz: number,
+        brx: number,
+        brz: number,
+      ) => {
+        if (axis === 'x') {
+          const forwardDist = (bx - ax) * dir;
+          const lateralDist = Math.abs(bz - az);
+          return forwardDist > -halfLen * 0.4 && forwardDist < halfLen + brx + lookAhead && lateralDist < halfWid + brz + 0.25;
         } else {
-          tc.mesh.position.z += tc.dir * tc.speed * delta;
-          if (tc.dir > 0 && tc.mesh.position.z > tc.maxZ) tc.mesh.position.z = tc.minZ;
-          if (tc.dir < 0 && tc.mesh.position.z < tc.minZ) tc.mesh.position.z = tc.maxZ;
+          const forwardDist = (bz - az) * dir;
+          const lateralDist = Math.abs(bx - ax);
+          return forwardDist > -halfLen * 0.4 && forwardDist < halfLen + brz + lookAhead && lateralDist < halfWid + brx + 0.25;
         }
-        tc.driver.updatePose(tc.pose === 'bus' ? 'car' : tc.pose, delta, elapsed, 0);
+      };
+
+      scenicBorder.update(elapsed);
+
+      const laneClearAt = (
+        ax: number,
+        az: number,
+        halfLen: number,
+        halfWid: number,
+        axis: 'x' | 'z',
+        dir: 1 | -1,
+        lookAhead: number,
+        selfIdx: number,
+      ) => {
+        if (actorState && overlapsAhead(ax, az, halfLen, halfWid, axis, dir, lookAhead, actorState.playerX, actorState.playerZ, actorState.playerR, actorState.playerR)) {
+          return false;
+        }
+        if (actorState) {
+          for (const pv of actorState.parkedVehicles) {
+            if (overlapsAhead(ax, az, halfLen, halfWid, axis, dir, lookAhead * 0.85, pv.x, pv.z, pv.rx, pv.rz)) {
+              return false;
+            }
+          }
+        }
+        for (let oj = 0; oj < movingTraffic.length; oj++) {
+          if (oj === selfIdx) continue;
+          const ot = movingTraffic[oj];
+          const oAlongX = ot.axis === 'x';
+          const oLen = ot.pose === 'bus' ? 4.2 : ot.pose === 'bike' ? 1.05 : ot.pose === 'rickshaw' ? 2.1 : 2.25;
+          const oWid = ot.pose === 'bus' ? 1.28 : ot.pose === 'bike' ? 0.52 : 1.02;
+          if (overlapsAhead(ax, az, halfLen, halfWid, axis, dir, lookAhead, ot.mesh.position.x, ot.mesh.position.z, oAlongX ? oLen : oWid, oAlongX ? oWid : oLen)) {
+            return false;
+          }
+        }
+        for (const p of pedestrians) {
+          if (overlapsAhead(ax, az, halfLen, halfWid, axis, dir, 1.6, p.char.root.position.x, p.char.root.position.z, 0.36, 0.36)) {
+            return false;
+          }
+        }
+        return true;
+      };
+
+      const sideFreeOfColliders = (cx: number, cz: number, rx: number, rz: number) => {
+        for (const b of colliders) {
+          if (cx + rx > b.minX && cx - rx < b.maxX && cz + rz > b.minZ && cz - rz < b.maxZ) return false;
+        }
+        return true;
+      };
+
+      for (let ti = 0; ti < movingTraffic.length; ti++) {
+        const tc = movingTraffic[ti];
+        const axis: 'x' | 'z' = tc.axis === 'x' ? 'x' : 'z';
+        const tx = tc.mesh.position.x;
+        const tz = tc.mesh.position.z;
+        const halfLen = tc.pose === 'bus' ? 4.2 : tc.pose === 'bike' ? 1.05 : tc.pose === 'rickshaw' ? 2.1 : 2.25;
+        const halfWid = tc.pose === 'bus' ? 1.28 : tc.pose === 'bike' ? 0.52 : 1.02;
+
+        const aheadClear = laneClearAt(tx, tz, halfLen, halfWid, axis, tc.dir, 2.8, ti);
+        let desiredOffset = tc.laneOffset;
+        let mustStop = !aheadClear;
+
+        if (!aheadClear) {
+          tc.waitTime += delta;
+          tc.hornCooldown -= delta;
+
+          // Smart side-lane overtake check after brief pause so traffic never deadlocks!
+          const shift = tc.pose === 'bike' ? 1.85 : 2.75;
+          if (tc.waitTime > 0.32) {
+            const tryOffsets = axis === 'z' && tc.baseLane < 0 && Math.abs(tc.baseLane) < 6 ? [-shift, shift] : axis === 'z' && tc.baseLane > 0 && Math.abs(tc.baseLane) < 6 ? [shift, -shift] : [shift, -shift];
+            let foundPass = false;
+            for (const cand of tryOffsets) {
+              const targetLane = tc.baseLane + cand;
+              const cx = axis === 'x' ? tx : targetLane;
+              const cz = axis === 'x' ? targetLane : tz;
+              // Never climb over the City central median curb
+              if (axis === 'z' && Math.abs(tc.baseLane) < 6 && cz > -68 && cz < 24 && Math.abs(cx) < 2.0) continue;
+              const sideClear = sideFreeOfColliders(cx, cz, axis === 'x' ? halfLen : halfWid + 0.15, axis === 'x' ? halfWid + 0.15 : halfLen);
+              if (sideClear && laneClearAt(cx, cz, halfLen, halfWid, axis, tc.dir, 3.4, ti)) {
+                desiredOffset = cand;
+                mustStop = false;
+                foundPass = true;
+                break;
+              }
+            }
+            // Polite realistic horn when stuck behind player or jammed vehicle
+            if (!foundPass && tc.hornCooldown <= 0) {
+              tc.hornCooldown = 3.2;
+              actorState?.onTrafficHorn?.(tx, tz, tc.pose === 'bus');
+            }
+          }
+        } else {
+          tc.waitTime = 0;
+          tc.hornCooldown = Math.max(0.8, tc.hornCooldown - delta);
+          // Smoothly return to home lane once pass is clear
+          if (Math.abs(tc.laneOffset) > 0.05) {
+            const hx = axis === 'x' ? tx : tc.baseLane;
+            const hz = axis === 'x' ? tc.baseLane : tz;
+            if (laneClearAt(hx, hz, halfLen, halfWid, axis, tc.dir, 3.2, ti)) {
+              desiredOffset = 0;
+            }
+          }
+        }
+
+        const prevOffset = tc.laneOffset;
+        tc.laneOffset = THREE.MathUtils.damp(tc.laneOffset, desiredOffset, 3.4, delta);
+        const offsetVel = (tc.laneOffset - prevOffset) / Math.max(0.001, delta);
+
+        const targetSpd = mustStop ? 0 : tc.laneOffset !== 0 ? tc.speed * 0.85 : tc.speed;
+        const curSpd = THREE.MathUtils.damp(tc.curSpeed ?? tc.speed, targetSpd, mustStop ? 9.5 : 3.2, delta);
+        tc.curSpeed = curSpd < 0.05 && mustStop ? 0 : curSpd;
+
+        const baseYaw = axis === 'z' ? (tc.dir > 0 ? 0 : Math.PI) : (tc.dir > 0 ? Math.PI * 0.5 : -Math.PI * 0.5);
+        const steerAngle = THREE.MathUtils.clamp(offsetVel * (axis === 'z' ? tc.dir * 0.08 : -tc.dir * 0.08), -0.26, 0.26);
+        tc.mesh.rotation.y = THREE.MathUtils.damp(tc.mesh.rotation.y, baseYaw + steerAngle, 8, delta);
+
+        if (axis === 'x') {
+          tc.mesh.position.z = tc.baseLane + tc.laneOffset;
+          tc.mesh.position.x += tc.dir * tc.curSpeed * delta;
+          if (tc.dir > 0 && tc.mesh.position.x > tc.maxZ) { tc.mesh.position.x = tc.minZ; tc.laneOffset = 0; tc.mesh.position.z = tc.baseLane; }
+          if (tc.dir < 0 && tc.mesh.position.x < tc.minZ) { tc.mesh.position.x = tc.maxZ; tc.laneOffset = 0; tc.mesh.position.z = tc.baseLane; }
+        } else {
+          tc.mesh.position.x = tc.baseLane + tc.laneOffset;
+          tc.mesh.position.z += tc.dir * tc.curSpeed * delta;
+          if (tc.dir > 0 && tc.mesh.position.z > tc.maxZ) { tc.mesh.position.z = tc.minZ; tc.laneOffset = 0; tc.mesh.position.x = tc.baseLane; }
+          if (tc.dir < 0 && tc.mesh.position.z < tc.minZ) { tc.mesh.position.z = tc.maxZ; tc.laneOffset = 0; tc.mesh.position.x = tc.baseLane; }
+        }
+        if (tc.driver.root.visible) {
+          tc.driver.updatePose(tc.pose === 'bus' ? 'car' : tc.pose, delta, elapsed, steerAngle * 2.5);
+        }
       }
-      for (const p of pedestrians) {
+
+      const pPosX = actorState?.playerX ?? 0;
+      const pPosZ = actorState?.playerZ ?? 0;
+      for (let pi = 0; pi < pedestrians.length; pi++) {
+        const p = pedestrians[pi];
+        const px = p.char.root.position.x;
+        const pz = p.char.root.position.z;
+        const distSq = (px - pPosX) * (px - pPosX) + (pz - pPosZ) * (pz - pPosZ);
+        if (distSq > 72 * 72) {
+          p.char.root.visible = false;
+          continue;
+        }
+        p.char.root.visible = true;
+        const nearPlayer = distSq <= 34 * 34;
+
         if (p.speed > 0) {
-          const nextZ = p.char.root.position.z + p.dir * p.speed * delta;
-          const px = p.char.root.position.x;
-          let blocked = false;
+          const nextZ = pz + p.dir * p.speed * delta;
+          let wallBlocked = false;
+          let actorBlocked = false;
+
           for (const b of colliders) {
-            if (px > b.minX - 0.35 && px < b.maxX + 0.35 && nextZ > b.minZ - 0.35 && nextZ < b.maxZ + 0.35) {
-              blocked = true;
+            if (px > b.minX - 0.36 && px < b.maxX + 0.36 && nextZ > b.minZ - 0.36 && nextZ < b.maxZ + 0.36) {
+              wallBlocked = true;
               break;
             }
           }
-          if (blocked || nextZ > p.baseZ + p.range || nextZ < p.baseZ - p.range) {
+          if (!wallBlocked && actorState) {
+            const dP = Math.hypot(px - actorState.playerX, nextZ - actorState.playerZ);
+            if (dP < actorState.playerR + 0.44) actorBlocked = true;
+            if (!actorBlocked) {
+              for (const pv of actorState.parkedVehicles) {
+                if (Math.abs(px - pv.x) < pv.rx + 0.38 && Math.abs(nextZ - pv.z) < pv.rz + 0.38) {
+                  wallBlocked = true;
+                  break;
+                }
+              }
+            }
+          }
+          if (!wallBlocked && !actorBlocked) {
+            for (const tc of movingTraffic) {
+              const alongX = tc.axis === 'x';
+              const vLen = tc.pose === 'bus' ? 4.4 : tc.pose === 'bike' ? 1.2 : 2.35;
+              const vWid = tc.pose === 'bus' ? 1.45 : tc.pose === 'bike' ? 0.65 : 1.2;
+              if (Math.abs(px - tc.mesh.position.x) < (alongX ? vLen : vWid) + 0.5 && Math.abs(nextZ - tc.mesh.position.z) < (alongX ? vWid : vLen) + 0.5) {
+                actorBlocked = true;
+                break;
+              }
+            }
+          }
+          if (!wallBlocked && !actorBlocked) {
+            for (let oj = 0; oj < pedestrians.length; oj++) {
+              if (oj === pi) continue;
+              const op = pedestrians[oj];
+              const dN = Math.hypot(px - op.char.root.position.x, nextZ - op.char.root.position.z);
+              const curD = Math.hypot(px - op.char.root.position.x, pz - op.char.root.position.z);
+              if (dN < 0.72 && dN < curD) {
+                actorBlocked = true;
+                break;
+              }
+            }
+          }
+
+          let movedAmt = 0;
+          if (wallBlocked || nextZ > p.baseZ + p.range || nextZ < p.baseZ - p.range) {
             p.dir = p.dir > 0 ? -1 : 1;
+          } else if (actorBlocked) {
+            movedAmt = 0;
           } else {
             p.char.root.position.z = nextZ;
+            movedAmt = 0.45;
           }
           p.char.root.rotation.y = p.dir > 0 ? 0 : Math.PI;
-          p.char.updateAnimation(delta, elapsed + p.phase, 0.45, 0);
+          if (nearPlayer) {
+            p.curSpeed = THREE.MathUtils.damp(p.curSpeed ?? 0, movedAmt, 10, delta);
+            p.char.updateAnimation(delta, elapsed + p.phase, p.curSpeed, 0);
+          }
         } else {
           p.char.root.rotation.y = p.fixedYaw !== undefined ? p.fixedYaw : p.x < 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
-          p.char.updateAnimation(delta, elapsed + p.phase, 0, 0);
+          if (nearPlayer) {
+            p.char.updateAnimation(delta, elapsed + p.phase, 0, 0);
+          }
         }
       }
     },
     dispose: () => {
+      scenicBorder.dispose();
       for (const p of pedestrians) p.char.dispose();
       for (const tc of movingTraffic) tc.driver.dispose();
       for (const g of extraGeos) g.dispose();

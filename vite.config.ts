@@ -49,12 +49,36 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2,glb}', 'models/manifest.json'],
-          maximumFileSizeToCacheInBytes: 25 * 1024 * 1024,
+          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
+          maximumFileSizeToCacheInBytes: 10 * 1024 * 1024,
+          cleanupOutdatedCaches: true,
+          runtimeCaching: [
+            {
+              urlPattern: /\/models\/manifest\.json$/i,
+              handler: 'NetworkFirst',
+              options: {
+                cacheName: 'models-manifest-cache',
+                networkTimeoutSeconds: 4,
+              },
+            },
+            {
+              urlPattern: /\/models\/.*\.glb$/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'glb-models-cache',
+                expiration: {
+                  maxEntries: 120,
+                  maxAgeSeconds: 60 * 60 * 24 * 60,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+          ],
         },
         devOptions: {
-          enabled: true,
-          type: 'module',
+          enabled: false,
         },
       }),
       // Automatically scans public/models/*.glb and emits /models/manifest.json
@@ -108,7 +132,15 @@ export default defineConfig(() => {
     // Pre-bundle pre-installed React hook libraries at boot so lazy discovery
     // with HMR disabled cannot split React across mismatched .vite/deps hashes.
     optimizeDeps: {
-      include: ['react', 'react-dom', 'react-dom/client', 'lucide-react'],
+      include: [
+        'react',
+        'react-dom',
+        'react-dom/client',
+        'lucide-react',
+        'three',
+        'three/examples/jsm/loaders/GLTFLoader.js',
+        'three/addons/environments/RoomEnvironment.js',
+      ],
     },
     resolve: {
       dedupe: ['react', 'react-dom'],

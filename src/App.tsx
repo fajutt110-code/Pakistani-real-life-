@@ -173,6 +173,7 @@ export default function App() {
   const [runLocked, setRunLocked] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [contextLost, setContextLost] = useState(false);
+  const [engineError, setEngineError] = useState<string | null>(null);
   const [modal, setModal] = useState<ActiveModal>(null);
   const [hud, setHud] = useState<EngineHudSnapshot>(INITIAL_HUD);
   const [joyKnob, setJoyKnob] = useState({ x: 0, y: 0 });
@@ -223,25 +224,33 @@ export default function App() {
     const el = mountRef.current;
     if (!el) return;
 
-    const engine = createSimulatorEngine(el, {
-      onContextLost: (lost) => setContextLost(lost),
-      onHudUpdate: (snap) => setHud(snap),
-      onAutoTravel: (targetEnv) => {
-        setEnv(targetEnv);
-        setModal(null);
-        setWaypoint(null);
-        driveStateRef.current = { left: false, right: false, throttle: false, brake: false };
-        setDriveButtons({ left: false, right: false, throttle: false, brake: false });
-        engine.setDriveInput(driveStateRef.current);
-        engine.setEnvironment(targetEnv, true);
-        engine.playSfx('click');
-        setToast(
-          targetEnv === 'city'
-            ? 'GT Road → Arrived on City Highway!'
-            : 'GT Road → Arrived on Village Highway!',
-        );
-      },
-    });
+    let engine: SimulatorEngine;
+    try {
+      engine = createSimulatorEngine(el, {
+        onContextLost: (lost) => setContextLost(lost),
+        onHudUpdate: (snap) => setHud(snap),
+        onAutoTravel: (targetEnv) => {
+          setEnv(targetEnv);
+          setModal(null);
+          setWaypoint(null);
+          driveStateRef.current = { left: false, right: false, throttle: false, brake: false };
+          setDriveButtons({ left: false, right: false, throttle: false, brake: false });
+          engine.setDriveInput(driveStateRef.current);
+          engine.setEnvironment(targetEnv, true);
+          engine.playSfx('click');
+          setToast(
+            targetEnv === 'city'
+              ? 'GT Road → Arrived on City Highway!'
+              : 'GT Road → Arrived on Village Highway!',
+          );
+        },
+      });
+    } catch (err) {
+      setEngineError(
+        err instanceof Error ? err.message : 'Unable to start 3D graphics. Please reload the page.',
+      );
+      return;
+    }
     engineRef.current = engine;
 
     const s = saveRef.current;
@@ -2169,6 +2178,26 @@ export default function App() {
     >
       {/* 3D WebGL Viewport */}
       <div ref={mountRef} className="absolute inset-0" />
+
+      {engineError && (
+        <div className="pointer-events-auto absolute inset-0 z-50 flex items-center justify-center bg-[#121417]/95 p-4 text-center">
+          <div className="max-w-sm rounded-xl border border-white/10 bg-[#1c2026] p-5 shadow-2xl">
+            <h2 className="text-sm font-semibold text-amber-300">3D View Reload Required</h2>
+            <p className="mt-1.5 text-xs text-stone-300">
+              Mobile browser ne graphics memory pause kar di hai. Ek tap mein game reload karein:
+            </p>
+            <p className="mt-1.5 rounded bg-black/40 px-2.5 py-1.5 text-[10px] text-stone-400">
+              {engineError}
+            </p>
+            <button
+              onClick={() => window.location.reload()}
+              className="mt-3 w-full rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-500"
+            >
+              Reload Game
+            </button>
+          </div>
+        </div>
+      )}
 
       {contextLost && (
         <div className="pointer-events-none absolute inset-0 z-50 flex items-center justify-center bg-black/75">

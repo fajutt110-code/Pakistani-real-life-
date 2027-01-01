@@ -713,7 +713,7 @@ export const VILLAGE_MARKERS: MapMarker[] = [
   { id: 'v_barber', label: 'Hafiz Barber & Salon (Canal)', x: 48, z: 18.8, kind: 'shop' },
   { id: 'v_bhu', label: 'Govt. BHU Clinic / Hospital', x: 28, z: -37.2, kind: 'shop' },
   { id: 'v_pharmacy', label: 'Al-Shifa Medical (Health Block)', x: 41, z: -37.2, kind: 'shop' },
-  { id: 'v_pump', label: 'Pakistan Petrol Pump (N Hwy)', x: 20, z: -68.5, kind: 'shop' },
+  { id: 'v_pump', label: 'Pakistan Petrol Pump (N Hwy)', x: 42, z: -68.5, kind: 'shop' },
   { id: 'v_pump_water', label: 'Chowk Hand Pump (Water)', x: -4.0, z: -2.6, kind: 'water' },
   { id: 'v_tubewell', label: 'Job: Tube-Well Operator', x: -48, z: 25.5, kind: 'jobs', jobId: 'tubewell_op' },
   { id: 'v_home', label: 'Chowk Charpai Rest', x: 5.1, z: -1.6, kind: 'home' },

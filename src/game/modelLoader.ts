@@ -108,6 +108,9 @@ export async function resolveAllVehicleModels(): Promise<Record<string, string |
 
   // Assign from most specific vehicle IDs first so "extra_car" ("car") runs last
   const matchOrder = [
+    'auto_rickshaw',
+    'gt_race_car',
+    'black_sedan',
     'ybr_125',
     'honda_70',
     'bicycle',
@@ -236,9 +239,14 @@ function mountNormalizedTemplate(
   const wrapper = new THREE.Group();
   const instance = template.clone(true);
 
+  let meshCount = 0;
+  instance.traverse((obj) => {
+    if (obj instanceof THREE.Mesh) meshCount++;
+  });
+  const allowCast = meshCount <= 6;
   instance.traverse((obj) => {
     if (obj instanceof THREE.Mesh) {
-      obj.castShadow = true;
+      obj.castShadow = allowCast;
       obj.receiveShadow = true;
     }
   });
@@ -271,6 +279,27 @@ function mountNormalizedTemplate(
   );
 
   wrapper.add(instance);
+  // Play-Store zero-cost soft contact shadow oval directly under vehicle chassis (glues tires to the road!)
+  const shadowTex = getVehicleContactShadowTex();
+  if (shadowTex) {
+    const sw = Math.max(0.85, orientedSize.x * scale * 1.18);
+    const sd = Math.max(1.6, orientedSize.z * scale * 1.12);
+    const sGeo = new THREE.PlaneGeometry(sw, sd);
+    sGeo.rotateX(-Math.PI * 0.5);
+    const sMat = new THREE.MeshBasicMaterial({
+      map: shadowTex,
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.34,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    const sMesh = new THREE.Mesh(sGeo, sMat);
+    sMesh.position.set(0, 0.025, 0);
+    sMesh.renderOrder = 1;
+    wrapper.add(sMesh);
+  }
   wrapper.userData.isGlbModel = true;
   wrapper.userData.vehicleId = vehicleId;
 
@@ -278,6 +307,27 @@ function mountNormalizedTemplate(
   targetGroup.add(wrapper);
   targetGroup.userData.glbLoaded = true;
   targetGroup.userData.glbVehicleId = vehicleId;
+}
+
+let cachedVehicleShadowTex: THREE.CanvasTexture | null = null;
+function getVehicleContactShadowTex(): THREE.CanvasTexture | null {
+  if (cachedVehicleShadowTex) return cachedVehicleShadowTex;
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  if (!ctx) return null;
+  const g = ctx.createRadialGradient(64, 64, 12, 64, 64, 60);
+  g.addColorStop(0, 'rgba(10,12,16,0.92)');
+  g.addColorStop(0.6, 'rgba(12,14,18,0.52)');
+  g.addColorStop(1, 'rgba(12,14,18,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  cachedVehicleShadowTex = tex;
+  return tex;
 }
 
 /**

@@ -23,6 +23,8 @@ import { createPakistaniCharacter, HumanCharacter } from './character';
 import { CharacterRole } from './characterLoader';
 import { ColliderBox, DrivableVehicle, InteractionZone, WorldContext } from './types';
 import { createExactGlbProp, mountExactGlb, WORLD_GLB } from './worldAssetLoader';
+import { buildScenicMapBorder } from './mapBorder';
+import { getGlbVehicleSpec } from './vehicleCatalog';
 
 function seeded(seed: number): () => number {
   let s = seed >>> 0;
@@ -56,17 +58,27 @@ export function buildVillageWorld(
     x: number;
     range: number;
     speed: number;
+    curSpeed?: number;
     dir: number;
     axis?: 'x' | 'z';
     phase: number;
+    waitTimer?: number;
   }> = [];
   const movingVillageTraffic: Array<{
+    id: string;
+    modelId: string;
+    name: string;
     mesh: THREE.Group;
     driver: ReturnType<typeof createPakistaniCharacter>;
     pose: 'bike' | 'tractor' | 'car' | 'bus';
     axis: 'x' | 'z';
     dir: 1 | -1;
     speed: number;
+    curSpeed?: number;
+    baseLane: number;
+    laneOffset: number;
+    waitTime: number;
+    hornCooldown: number;
     min: number;
     max: number;
   }> = [];
@@ -412,7 +424,7 @@ export function buildVillageWorld(
     const smallD = Math.min(d, 6.0);
     mountExactGlb(house, WORLD_GLB.cottage, {
       maxFootprint: { w: smallW, d: smallD },
-      targetHeight: 4.5,
+      targetHeight: 4.8,
     });
 
     group.add(house);
@@ -589,22 +601,12 @@ export function buildVillageWorld(
     const signTex = trackTex(createSignboardTexture({ title, urdu, subtitle, bgColor }));
     const signMat = trackMat(new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.62 }));
     const sign = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w - 0.3, 1.15, 0.14)), signMat);
-    sign.position.set(0, 3.25, d * 0.5 + 0.68);
+    sign.position.set(0, 3.25, d * 0.5 + 0.16);
     sign.castShadow = false;
-    sign.userData.keepOnGlbSwap = true;
     shop.add(sign);
 
-    // Upgrade Village bazaar shop with matching uploaded GLB shop model
-    let shopGlb: string = WORLD_GLB.littleShop;
-    if (isChai || /chai|tandoor|bakery|dhaba/i.test(title)) {
-      shopGlb = WORLD_GLB.bakery;
-    } else if (/tailor|cloth|medical|store/i.test(title)) {
-      shopGlb = WORLD_GLB.shop;
-    }
-    mountExactGlb(shop, shopGlb, {
-      maxFootprint: { w: w + 0.6, d: d + 0.6 },
-      targetHeight: 4.8,
-    });
+    // Keep authentic open-front Pakistani shop interior (stocked shelves, counter, shutter & awning)
+    // so every shop matches its signboard & front interaction ring cleanly!
 
     // Rolled steel shutter hood above open doorway
     const shutter = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w - 0.5, 0.3, 0.32)), mats.steelPole);
@@ -861,11 +863,11 @@ export function buildVillageWorld(
     b2.position.z = cz - fd * 0.5;
     group.add(b2);
 
-    // Instanced tall wheat / fodder crop tufts with natural tint variation
+    // Instanced compact wheat / fodder tufts (no giant cones, no shadows!)
     const rng = seeded(isWheat ? 777 : 888);
-    const count = 160;
-    const bladeGeo = trackGeo(new THREE.ConeGeometry(isWheat ? 0.34 : 0.42, isWheat ? 0.96 : 1.18, 4));
-    bladeGeo.translate(0, isWheat ? 0.48 : 0.59, 0);
+    const count = 96;
+    const bladeGeo = trackGeo(new THREE.ConeGeometry(isWheat ? 0.16 : 0.18, isWheat ? 0.38 : 0.42, 4));
+    bladeGeo.translate(0, isWheat ? 0.19 : 0.21, 0);
     const bladeMat = trackMat(
       new THREE.MeshStandardMaterial({
         color: 0xffffff,
@@ -873,15 +875,16 @@ export function buildVillageWorld(
       }),
     );
     const inst = new THREE.InstancedMesh(bladeGeo, bladeMat, count);
+    inst.castShadow = false;
     const dummy = new THREE.Object3D();
     const color = new THREE.Color();
     for (let i = 0; i < count; i++) {
       const px = cx + (rng() - 0.5) * (fw - 1.4);
       const pz = cz + (rng() - 0.5) * (fd - 1.4);
       dummy.position.set(px, 0.02, pz);
-      dummy.rotation.set((rng() - 0.5) * 0.16, rng() * Math.PI * 2, (rng() - 0.5) * 0.16);
-      const sy = 0.8 + rng() * 0.42;
-      dummy.scale.set(0.85 + rng() * 0.4, sy, 0.85 + rng() * 0.4);
+      dummy.rotation.set((rng() - 0.5) * 0.18, rng() * Math.PI * 2, (rng() - 0.5) * 0.18);
+      const sy = 0.78 + rng() * 0.36;
+      dummy.scale.set(0.8 + rng() * 0.32, sy, 0.8 + rng() * 0.32);
       dummy.updateMatrix();
       inst.setMatrixAt(i, dummy.matrix);
 
@@ -898,10 +901,11 @@ export function buildVillageWorld(
     group.add(inst);
   };
 
-  createCropField(-29, -12, 26, 36, true);
-  createCropField(29, -18, 26, 38, false);
-  createCropField(28, 22, 24, 24, true);
-  createCropField(-28, 22, 24, 24, false);
+  // Pure open farmland plots (100% clear of ALL houses, Apna Ghar, spawn, roads, shops & barns!)
+  createCropField(-29, 9.5, 22, 11, true);
+  createCropField(37, 5.5, 13, 10, false);
+  createCropField(-29, -24.0, 16, 10, true);
+  createCropField(-26, 46.5, 22, 11, false);
 
   // --- 8. Concrete Irrigation Channel (Khal) ---
   const khalWater = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(1.3, 62)), mats.water);
@@ -920,6 +924,7 @@ export function buildVillageWorld(
   handPump.position.set(-4.2, 0, -2.6);
   handPump.rotation.y = Math.PI * 0.5;
   group.add(handPump);
+  colliders.push({ minX: -4.65, maxX: -3.75, minZ: -3.05, maxZ: -2.15 });
 
   const tractor = buildTractor(mats);
   tractor.position.set(5.2, 0, -20.5);
@@ -935,12 +940,14 @@ export function buildVillageWorld(
   rehri.position.set(4.5, 0, -7.2);
   rehri.rotation.y = 0.14;
   group.add(rehri);
+  colliders.push({ minX: 3.7, maxX: 5.3, minZ: -8.35, maxZ: -6.05 });
 
   // Wooden charpai near roadside shade tree
   const roadsideCharpai = buildCharpai(mats);
   roadsideCharpai.position.set(5.1, 0, -1.6);
   roadsideCharpai.rotation.y = 0.2;
   group.add(roadsideCharpai);
+  colliders.push({ minX: 4.55, maxX: 5.65, minZ: -2.55, maxZ: -0.65 });
 
   // --- 10. Electric Poles & Sagging Catenary Overhead Wires ---
   const poleCoords: Array<[number, number, boolean]> = [
@@ -954,6 +961,7 @@ export function buildVillageWorld(
     const pole = buildElectricPole(mats, xf);
     pole.position.set(px, 0, pz);
     group.add(pole);
+    colliders.push({ minX: px - 0.24, maxX: px + 0.24, minZ: pz - 0.24, maxZ: pz + 0.24 });
     poleTops.push(new THREE.Vector3(px, 7.58, pz));
   }
   for (let i = 0; i < poleTops.length - 1; i++) {
@@ -964,19 +972,20 @@ export function buildVillageWorld(
     }
   }
 
-  // --- 11. Trees & Natural Horizon Perimeter Grove ---
+  // --- 11. Trees & Natural Horizon Perimeter Grove (clean sightlines, clear of Little Shop!) ---
   const heroTrees: Array<[number, number, number, number]> = [
-    [-5.2, 2.0, 1.15, 1.18],
-    [5.8, -1.5, 1.05, 1.1],
-    [-13.5, -16.5, 1.25, 1.25],
+    [-6.6, 2.4, 1.15, 1.18],
+    [6.8, -2.0, 1.05, 1.1],
+    [-18.8, -16.8, 1.25, 1.25],
     [18.0, -34.0, 1.3, 1.25],
-    [-17.0, 12.0, 1.1, 1.12],
+    [-17.4, 12.0, 1.1, 1.12],
     [17.5, 10.0, 1.2, 1.15],
   ];
   heroTrees.forEach(([tx, tz, hs, cs], i) => {
     const tree = buildBroadleafTree(mats, 100 + i * 37, hs, cs);
     tree.position.set(tx, groundHeightAt(tx, tz), tz);
     group.add(tree);
+    colliders.push({ minX: tx - 0.36, maxX: tx + 0.36, minZ: tz - 0.36, maxZ: tz + 0.36 });
   });
 
   // Natural perimeter ring of Neem trees & date palms framing the horizon
@@ -995,6 +1004,7 @@ export function buildVillageWorld(
       t.position.set(tx, groundHeightAt(tx, tz), tz);
       group.add(t);
     }
+    colliders.push({ minX: tx - 0.38, maxX: tx + 0.38, minZ: tz - 0.38, maxZ: tz + 0.38 });
   }
 
   // Quiet houses along central street where shops were spread out into separate districts!
@@ -1058,11 +1068,12 @@ export function buildVillageWorld(
     bgColor: '#1b5e4a',
   });
 
-  // 5. North Outer Ring Highway Petrol Pump (authentic highway placement!)
+  // 5. North Outer Ring Highway Petrol Pump (cleanly east of Jamia Masjid!)
   const petrolPump = buildPetrolPump(mats);
-  petrolPump.position.set(20, 0, -64.0);
+  petrolPump.position.set(42, 0, -64.0);
   petrolPump.rotation.y = Math.PI;
   group.add(petrolPump);
+  colliders.push({ minX: 39.2, maxX: 44.8, minZ: -65.4, maxZ: -62.6 });
 
   // --- 1) SEPARATE DAIRY COW & BUFFALO PEN (with shed & separate Milk Bucket spot!) ---
   const dairyPen = new THREE.Group();
@@ -1145,6 +1156,10 @@ export function buildVillageWorld(
   milkSign.rotation.y = -0.3;
   dairyPen.add(milkSign);
   group.add(dairyPen);
+  // Solid colliders for cows, buffalo, trough & back fence (front milk spot stays accessible)
+  colliders.push({ minX: 10.4 - 4.1, maxX: 10.4 + 4.1, minZ: -2.0 - 3.0, maxZ: -2.0 - 2.65 }); // back rail
+  colliders.push({ minX: 10.4 - 2.5, maxX: 10.4 - 0.5, minZ: -2.0 - 1.5, maxZ: -2.0 + 0.1 }); // cow + trough
+  colliders.push({ minX: 10.4 + 0.45, maxX: 10.4 + 2.55, minZ: -2.0 - 1.4, maxZ: -2.0 + 0.2 }); // buffalo
 
   // --- 2) SEPARATE GOAT & SHEEP PEN (Bakri / Bhera Bara at x=10.4, z=6.4) ---
   const goatPen = new THREE.Group();
@@ -1175,6 +1190,9 @@ export function buildVillageWorld(
   gSign.position.set(0, 1.85, -2.5);
   goatPen.add(gSign);
   group.add(goatPen);
+  colliders.push({ minX: 10.4 - 3.5, maxX: 10.4 + 3.5, minZ: 6.4 - 2.6, maxZ: 6.4 - 2.35 }); // north rail
+  colliders.push({ minX: 10.4 - 1.9, maxX: 10.4 - 0.7, minZ: 6.4 - 0.9, maxZ: 6.4 + 0.1 }); // goat 1
+  colliders.push({ minX: 10.4 + 0.6, maxX: 10.4 + 1.8, minZ: 6.4 + 0.1, maxZ: 6.4 + 1.1 }); // goat 2
 
   // --- 3) SEPARATE POULTRY COOP & EGG NEST (Murghi Khana at x=19.2, z=5.6) ---
   const coopGroup = new THREE.Group();
@@ -1221,6 +1239,8 @@ export function buildVillageWorld(
   pSign.position.set(0, 2.2, -2.0);
   coopGroup.add(pSign);
   group.add(coopGroup);
+  colliders.push({ minX: 19.2 - 2.4, maxX: 19.2 + 0.2, minZ: 5.6 - 2.1, maxZ: 5.6 - 0.1 }); // coop hut
+  colliders.push({ minX: 19.2 + 0.9, maxX: 19.2 + 2.1, minZ: 5.6 - 1.2, maxZ: 5.6 - 0.4 }); // egg nest box
 
   // --- 4 INDIVIDUAL PHYSICAL FARM PLOTS (Khet #1..#4 — Walk inside each plot!) ---
   const farmPlotCoords = [
@@ -1392,8 +1412,8 @@ export function buildVillageWorld(
     pGroup.add(board);
     if (glbFilename) {
       mountExactGlb(pGroup, glbFilename, {
-        maxFootprint: { w: w + 0.8, d: d + 0.8 },
-        targetHeight: hasUpper ? 7.8 : 6.0,
+        maxFootprint: { w: w + 0.6, d: d + 0.6 },
+        targetHeight: hasUpper ? 6.8 : 5.4,
       });
     }
     group.add(pGroup);
@@ -1542,15 +1562,15 @@ export function buildVillageWorld(
   addVillageParkingBay(33.8, 31.8, 0, ['suv']);                 // Farmhouse Haveli
 
   // --- Step 2–5 Standalone GLB Buildings, Benches, Bushes & Grass Patches ---
-  // Dairy Barn north of crossLane (z: -6.9..-1.1) beside the dairy farm
+  // Dairy Barn cleanly east of khalWater canal & clear of Chai shop & crossLane
   const dairyBarn = createExactGlbProp(WORLD_GLB.barn, {
     maxFootprint: { w: 6.8, d: 6.2 },
     targetHeight: 5.2,
     yawOffset: 0,
   });
-  dairyBarn.position.set(19.0, 0, -11.4);
+  dairyBarn.position.set(22.2, 0, -19.0);
   group.add(dairyBarn);
-  colliders.push({ minX: 15.6, maxX: 22.4, minZ: -14.6, maxZ: -8.2 });
+  colliders.push({ minX: 18.8, maxX: 25.6, minZ: -22.2, maxZ: -15.8 });
 
   // Farm Cabin Shed beside poultry coop & goat bara (clear of crossLane & southLane)
   const farmShed = createExactGlbProp(WORLD_GLB.cabinShed, {
@@ -1562,20 +1582,20 @@ export function buildVillageWorld(
   group.add(farmShed);
   colliders.push({ minX: 21.4, maxX: 25.8, minZ: 8.6, maxZ: 12.6 });
 
-  // Little Village Shop north of crossLane beside chowk
+  // Little Village Shop east of wheat field & facing main road (clear of Mandi!)
   const littleShop = createExactGlbProp(WORLD_GLB.littleShop, {
     maxFootprint: { w: 5.2, d: 5.2 },
     targetHeight: 4.2,
     yawOffset: Math.PI * 0.5,
   });
-  littleShop.position.set(-15.8, 0, -10.8);
+  littleShop.position.set(-11.4, 0, -16.6);
   group.add(littleShop);
-  colliders.push({ minX: -18.4, maxX: -13.2, minZ: -13.6, maxZ: -8.0 });
+  colliders.push({ minX: -14.0, maxX: -8.8, minZ: -19.2, maxZ: -14.0 });
 
-  // Village Benches (completely clear of all village roads)
+  // Village Benches (completely clear of all village roads, school wall & carts)
   const vBenchCoords: Array<{ x: number; z: number; rotY: number; idx: number }> = [
-    { x: 5.4, z: -8.6, rotY: 0, idx: 0 },
-    { x: -14.5, z: -38.0, rotY: 0, idx: 1 },
+    { x: 6.8, z: -10.2, rotY: 0, idx: 0 },
+    { x: -11.8, z: -37.2, rotY: 0, idx: 1 },
     { x: 11.8, z: -48.5, rotY: 0, idx: 0 },
     { x: -6.4, z: 26.8, rotY: 0, idx: 1 },
   ];
@@ -1587,13 +1607,14 @@ export function buildVillageWorld(
     });
     bench.position.set(b.x, 0, b.z);
     group.add(bench);
+    colliders.push({ minX: b.x - 0.85, maxX: b.x + 0.85, minZ: b.z - 0.42, maxZ: b.z + 0.42 });
   });
 
-  // Flowering Bushes around mosque, school, chowk & houses (clear of roads)
+  // Flowering Bushes around mosque, school, chowk & houses (clear of roads & buildings)
   const vBushSpots: Array<[number, number, number]> = [
     [9.2, -50.2, 1.05], [22.8, -50.2, 1.1], [-24.8, -38.2, 1.0], [-12.2, -38.2, 0.95],
     [-6.6, -8.4, 0.9], [6.6, 13.8, 1.0], [-8.6, 26.8, 0.95], [16.5, 27.6, 1.05],
-    [30.2, 27.8, 0.95], [-12.8, -8.4, 0.9],
+    [30.2, 27.8, 0.95], [-7.6, -13.2, 0.9],
   ];
   vBushSpots.forEach(([bx, bz, bh]) => {
     const bush = createExactGlbProp(WORLD_GLB.bush, {
@@ -1603,6 +1624,7 @@ export function buildVillageWorld(
     });
     bush.position.set(bx, 0, bz);
     group.add(bush);
+    colliders.push({ minX: bx - 0.46, maxX: bx + 0.46, minZ: bz - 0.46, maxZ: bz + 0.46 });
   });
 
   // Grass Patches for lush Punjab edges (clear of roads, no shadows for smooth phone FPS)
@@ -1968,9 +1990,9 @@ export function buildVillageWorld(
     title: 'MANDI GODOWN & OFFICE', urdu: 'منڈی گودام اینڈ آفس', subtitle: 'CARGO LOADING · DAILY JOBS', bgColor: '#1f4d31',
   });
 
-  // --- Live Moving Village Road Traffic (WITH visible seated NPC riders!) ---
+  // --- Live Moving Village Road Traffic (strictly on OUTER highways/bypass — clear of animals & khet!) ---
   const villageRider = buildMotorcycle(mats, 0x8f2424);
-  villageRider.position.set(-34, 0, -4.0);
+  villageRider.position.set(-34, 0, -34.0);
   villageRider.rotation.y = Math.PI * 0.5;
   const bikeDriver = createPakistaniCharacter({
     textures,
@@ -1978,17 +2000,19 @@ export function buildVillageWorld(
     skinTint: 0xedd3b8,
     hasBeard: true,
     isNpc: true,
-    scale: 0.96,
+    scope: 'village',
+    variantSeed: 41,
+    scale: 0.98,
   });
-  bikeDriver.root.position.set(0, 0.72, -0.28);
+  bikeDriver.root.position.set(0, 0.76, -0.22);
   bikeDriver.root.userData.keepOnGlbSwap = true;
   bikeDriver.updatePose('bike', 0.016, 0, 0);
   villageRider.add(bikeDriver.root);
   group.add(villageRider);
-  movingVillageTraffic.push({ mesh: villageRider, driver: bikeDriver, pose: 'bike', axis: 'x', dir: 1, speed: 5.2, min: -74, max: 74 });
+  movingVillageTraffic.push({ id: 'v_traf_bike_1', modelId: 'honda_70', name: getGlbVehicleSpec('honda_70')?.name ?? 'Honda 70 Bike', mesh: villageRider, driver: bikeDriver, pose: 'bike', axis: 'x', dir: 1, speed: 5.2, baseLane: villageRider.position.z, laneOffset: 0, waitTime: 0, hornCooldown: 1.0, min: -74, max: 74 });
 
   const villageTractorTraffic = buildTractor(mats);
-  villageTractorTraffic.position.set(28, 0, -34.0);
+  villageTractorTraffic.position.set(28, 0, -70.0);
   villageTractorTraffic.rotation.y = -Math.PI * 0.5;
   const tractorDriver = createPakistaniCharacter({
     textures,
@@ -1996,14 +2020,16 @@ export function buildVillageWorld(
     skinTint: 0xe6ccb0,
     hasBeard: true,
     isNpc: true,
-    scale: 0.96,
+    scope: 'village',
+    variantSeed: 42,
+    scale: 0.98,
   });
-  tractorDriver.root.position.set(0, 1.44, -0.78);
+  tractorDriver.root.position.set(0, 1.28, -0.52);
   tractorDriver.root.userData.keepOnGlbSwap = true;
   tractorDriver.updatePose('tractor', 0.016, 0, 0);
   villageTractorTraffic.add(tractorDriver.root);
   group.add(villageTractorTraffic);
-  movingVillageTraffic.push({ mesh: villageTractorTraffic, driver: tractorDriver, pose: 'tractor', axis: 'x', dir: -1, speed: 3.4, min: -72, max: 72 });
+  movingVillageTraffic.push({ id: 'v_traf_trac_1', modelId: 'tractor', name: getGlbVehicleSpec('tractor')?.name ?? 'Tractor', mesh: villageTractorTraffic, driver: tractorDriver, pose: 'tractor', axis: 'x', dir: -1, speed: 3.6, baseLane: villageTractorTraffic.position.z, laneOffset: 0, waitTime: 0, hornCooldown: 1.4, min: -72, max: 72 });
 
   const outerBikeW = buildMotorcycle(mats, 0x1e5c3e);
   outerBikeW.position.set(-74, 0, -58);
@@ -2016,12 +2042,12 @@ export function buildVillageWorld(
     isNpc: true,
     scale: 0.96,
   });
-  outerBikeDriverW.root.position.set(0, 0.72, -0.28);
+  outerBikeDriverW.root.position.set(0, 0.76, -0.22);
   outerBikeDriverW.root.userData.keepOnGlbSwap = true;
   outerBikeDriverW.updatePose('bike', 0.016, 0, 0);
   outerBikeW.add(outerBikeDriverW.root);
   group.add(outerBikeW);
-  movingVillageTraffic.push({ mesh: outerBikeW, driver: outerBikeDriverW, pose: 'bike', axis: 'z', dir: 1, speed: 6.4, min: -72, max: 62 });
+  movingVillageTraffic.push({ id: 'v_traf_bike_2', modelId: 'honda_70', name: getGlbVehicleSpec('honda_70')?.name ?? 'Honda 70 Bike', mesh: outerBikeW, driver: outerBikeDriverW, pose: 'bike', axis: 'z', dir: 1, speed: 6.4, baseLane: outerBikeW.position.x, laneOffset: 0, waitTime: 0, hornCooldown: 1.1, min: -72, max: 62 });
 
   const outerTractorS = buildTractor(mats);
   outerTractorS.position.set(-50, 0, 62);
@@ -2034,12 +2060,12 @@ export function buildVillageWorld(
     isNpc: true,
     scale: 0.96,
   });
-  outerTrDriverS.root.position.set(0, 1.44, -0.78);
+  outerTrDriverS.root.position.set(0, 1.28, -0.52);
   outerTrDriverS.root.userData.keepOnGlbSwap = true;
   outerTrDriverS.updatePose('tractor', 0.016, 0, 0);
   outerTractorS.add(outerTrDriverS.root);
   group.add(outerTractorS);
-  movingVillageTraffic.push({ mesh: outerTractorS, driver: outerTrDriverS, pose: 'tractor', axis: 'x', dir: 1, speed: 4.1, min: -74, max: 74 });
+  movingVillageTraffic.push({ id: 'v_traf_trac_2', modelId: 'tractor', name: getGlbVehicleSpec('tractor')?.name ?? 'Tractor', mesh: outerTractorS, driver: outerTrDriverS, pose: 'tractor', axis: 'x', dir: 1, speed: 4.1, baseLane: outerTractorS.position.z, laneOffset: 0, waitTime: 0, hornCooldown: 1.5, min: -74, max: 74 });
 
   // Additional Village Road GLB Traffic: Highway Bus, Taxi, Sedan Car, Hatchback & YBR 125 Bike!
   const extraVillageTraffic: Array<{
@@ -2053,11 +2079,11 @@ export function buildVillageWorld(
     min: number;
     max: number;
   }> = [
-    { modelId: 'bus', pose: 'bus', x: -18, z: -60, axis: 'x', dir: 1, speed: 5.0, min: -74, max: 74 },
-    { modelId: 'taxi', pose: 'car', x: 16, z: -4.2, axis: 'x', dir: -1, speed: 5.8, min: -74, max: 74 },
-    { modelId: 'sedan_car', pose: 'car', x: 72, z: -22, axis: 'z', dir: 1, speed: 6.8, min: -72, max: 62 },
-    { modelId: 'hatchback', pose: 'car', x: 30, z: 62, axis: 'x', dir: -1, speed: 6.4, min: -74, max: 74 },
-    { modelId: 'ybr_125', pose: 'bike', x: -72, z: 10, axis: 'z', dir: -1, speed: 6.8, min: -72, max: 62 },
+    { modelId: 'bus', pose: 'bus', x: -18, z: -70, axis: 'x', dir: 1, speed: 5.0, min: -74, max: 74 },
+    { modelId: 'taxi', pose: 'car', x: 12, z: 62, axis: 'x', dir: -1, speed: 5.8, min: -74, max: 74 },
+    { modelId: 'sedan_car', pose: 'car', x: 72, z: -22, axis: 'z', dir: 1, speed: 6.4, min: -72, max: 62 },
+    { modelId: 'hatchback', pose: 'car', x: 38, z: 62, axis: 'x', dir: -1, speed: 6.0, min: -74, max: 74 },
+    { modelId: 'ybr_125', pose: 'bike', x: -72, z: 10, axis: 'z', dir: -1, speed: 6.6, min: -72, max: 62 },
   ];
   extraVillageTraffic.forEach((evt, idx) => {
     const mesh = buildVehicleById(evt.modelId);
@@ -2073,7 +2099,7 @@ export function buildVillageWorld(
       scale: 0.94,
     });
     if (evt.pose === 'bike') {
-      drv.root.position.set(0, 0.72, -0.24);
+      drv.root.position.set(0, 0.78, -0.18);
       drv.root.visible = true;
     } else {
       drv.root.visible = false;
@@ -2082,8 +2108,33 @@ export function buildVillageWorld(
     drv.updatePose(evt.pose === 'bus' ? 'car' : evt.pose, 0.016, 0, 0);
     mesh.add(drv.root);
     group.add(mesh);
-    movingVillageTraffic.push({ mesh, driver: drv, pose: evt.pose, axis: evt.axis, dir: evt.dir, speed: evt.speed, min: evt.min, max: evt.max });
+    const vSpec = getGlbVehicleSpec(evt.modelId);
+    movingVillageTraffic.push({
+      id: `v_traf_ext_${idx}`,
+      modelId: evt.modelId,
+      name: vSpec?.name ?? evt.modelId,
+      mesh,
+      driver: drv,
+      pose: evt.pose,
+      axis: evt.axis,
+      dir: evt.dir,
+      speed: evt.speed,
+      baseLane: evt.axis === 'x' ? evt.z : evt.x,
+      laneOffset: 0,
+      waitTime: 0,
+      hornCooldown: 1.0 + idx * 0.35,
+      min: evt.min,
+      max: evt.max,
+    });
   });
+
+  // Scenic Punjab foothills / Salt Range mountains, north GT Road pass, barriers & soaring birds
+  const scenicBorder = buildScenicMapBorder({
+    theme: 'village',
+    passDir: 'north',
+    bounds: { minX: -84, maxX: 84, minZ: -84, maxZ: 74 },
+  });
+  group.add(scenicBorder.group);
 
   // --- Crisp Ground Interaction Rings (Zero Lag!) ---
   const addSpotRing = (x: number, z: number, colorHex: number, radius = 1.35) => {
@@ -2105,7 +2156,7 @@ export function buildVillageWorld(
   addSpotRing(48, 18.8, 0xe879f9, 1.4); // Barber (East Canal-Side)
   addSpotRing(28, -37.2, 0x2dd4bf, 1.55); // BHU Clinic / Hospital
   addSpotRing(41, -37.2, 0x2dd4bf, 1.4); // Al-Shifa Medical
-  addSpotRing(20, -68.5, 0xf43f5e, 1.65); // Petrol Pump (North Highway)
+  addSpotRing(42, -68.5, 0xf43f5e, 1.65); // Petrol Pump (North Highway, east of Masjid)
   addSpotRing(-24, 24.5, 0x34d399, 1.65); // Apna Ghar (Private!)
   addSpotRing(0, 24.5, 0x34d399, 1.65); // Pakka House
   addSpotRing(24, 24.5, 0x34d399, 1.65); // Farmhouse Haveli
@@ -2216,7 +2267,7 @@ export function buildVillageWorld(
     { id: 'v_barber', kind: 'shop', label: 'Hafiz Barber & Salon', x: 48, z: 18.8, radius: 4.0, shopType: 'barber' },
     { id: 'v_bhu', kind: 'shop', label: 'Govt. BHU Clinic', x: 28, z: -37.2, radius: 4.4, shopType: 'pharmacy' },
     { id: 'v_pharmacy', kind: 'shop', label: 'Al-Shifa Medical', x: 41, z: -37.2, radius: 4.0, shopType: 'pharmacy' },
-    { id: 'v_petrol', kind: 'shop', label: 'Pakistan Petrol Pump', x: 20, z: -68.5, radius: 4.8, shopType: 'pump' },
+    { id: 'v_petrol', kind: 'shop', label: 'Pakistan Petrol Pump', x: 42, z: -68.5, radius: 4.8, shopType: 'pump' },
     { id: 'v_pump', kind: 'water', label: 'Hand Pump (Water)', x: -4.0, z: -2.6, radius: 2.8 },
     // Physical Village Job Sites (walk up to NPC supervisor!)
     { id: 'v_tubewell', kind: 'jobs', jobId: 'tubewell_op', label: 'Job: Tube-Well Operator', x: -48, z: 25.5, radius: 4.2 },
@@ -2268,29 +2319,29 @@ export function buildVillageWorld(
     outfit: { id: string; label: string; kameez: string; shalwar: string; trim: string };
     skin: number;
   }> = [
-    // Main village road shoulders (strictly clear of shops, fields & traffic!)
-    { x: 2.75, baseZ: -12, range: 11, speed: 1.05, dir: 1, role: 'man', outfit: { id: 'v1', label: '', kameez: '#6a7a68', shalwar: '#5c695a', trim: '#4e594c' }, skin: 0xf2dfc8 },
-    { x: -2.75, baseZ: -16, range: 11, speed: 1.0, dir: -1, role: 'woman', outfit: { id: 'v2', label: '', kameez: '#9c4e6b', shalwar: '#7d3d55', trim: '#633043' }, skin: 0xe6ccb0 },
-    { x: 2.75, baseZ: -25, range: 5, speed: 1.1, dir: -1, role: 'man', outfit: { id: 'v3', label: '', kameez: '#4a5d6c', shalwar: '#3e4e5b', trim: '#313d47' }, skin: 0xefd7be },
-    { x: -2.75, baseZ: 4, range: 9, speed: 0.96, dir: 1, role: 'woman', outfit: { id: 'v3b', label: '', kameez: '#7d4c8c', shalwar: '#623a6e', trim: '#4c2c56' }, skin: 0xf0d6ba },
-    { x: 2.75, baseZ: 10, range: 8, speed: 1.0, dir: -1, role: 'man', outfit: { id: 'v3c', label: '', kameez: '#3f5a4a', shalwar: '#32483b', trim: '#26372d' }, skin: 0xedd3b8 },
+    // Main village road shoulders (long realistic strolling routes clear of shops, fields & traffic!)
+    { x: 2.75, baseZ: -12, range: 22, speed: 1.08, dir: 1, role: 'man', outfit: { id: 'v1', label: '', kameez: '#6a7a68', shalwar: '#5c695a', trim: '#4e594c' }, skin: 0xf2dfc8 },
+    { x: -2.75, baseZ: -16, range: 24, speed: 1.02, dir: -1, role: 'woman', outfit: { id: 'v2', label: '', kameez: '#9c4e6b', shalwar: '#7d3d55', trim: '#633043' }, skin: 0xe6ccb0 },
+    { x: 2.75, baseZ: -25, range: 18, speed: 1.1, dir: -1, role: 'man', outfit: { id: 'v3', label: '', kameez: '#4a5d6c', shalwar: '#3e4e5b', trim: '#313d47' }, skin: 0xefd7be },
+    { x: -2.75, baseZ: 4, range: 18, speed: 0.98, dir: 1, role: 'woman', outfit: { id: 'v3b', label: '', kameez: '#7d4c8c', shalwar: '#623a6e', trim: '#4c2c56' }, skin: 0xf0d6ba },
+    { x: 2.75, baseZ: 10, range: 18, speed: 1.04, dir: -1, role: 'man', outfit: { id: 'v3c', label: '', kameez: '#3f5a4a', shalwar: '#32483b', trim: '#26372d' }, skin: 0xedd3b8 },
     // Shopkeepers neatly positioned at their spread-out district counters
     { x: -5.6, baseZ: -8.2, range: 0, speed: 0, dir: 1, role: 'man', outfit: { id: 'v4', label: '', kameez: '#dcd6c8', shalwar: '#c7c1b4', trim: '#b5ad9c' }, skin: 0xedd3b8 }, // Karyana shopkeeper
     { x: 29, baseZ: -8.0, range: 0, speed: 0, dir: -1, role: 'man', outfit: { id: 'v5', label: '', kameez: '#7d4432', shalwar: '#3c3834', trim: '#5c3022' }, skin: 0xe8cab0 }, // Chai-wala (East lane)
     { x: -8.8, baseZ: -4.8, range: 0, speed: 0, dir: 1, role: 'man', outfit: { id: 'v6', label: '', kameez: '#5f6b56', shalwar: '#4c5745', trim: '#3d4537' }, skin: 0xf0d6ba }, // Farmer by road
-    // Cross-road strictly ON the road shoulders (never in crop fields!)
-    { x: -23, baseZ: -4.2, range: 10, speed: 1.0, dir: 1, axis: 'x', role: 'man', outfit: { id: 'v7', label: '', kameez: '#566b7d', shalwar: '#495a69', trim: '#3b4a56' }, skin: 0xedd3b8 },
-    { x: 25, baseZ: -4.2, range: 10, speed: 0.98, dir: -1, axis: 'x', role: 'woman', outfit: { id: 'v8', label: '', kameez: '#b05b73', shalwar: '#8e485c', trim: '#703848' }, skin: 0xf2dfc8 },
-    { x: -34, baseZ: -4.2, range: 8, speed: 0.96, dir: 1, axis: 'x', role: 'woman', outfit: { id: 'v8b', label: '', kameez: '#3b7d72', shalwar: '#2e635a', trim: '#224a43' }, skin: 0xe8cab0 },
-    { x: 38, baseZ: -4.2, range: 8, speed: 1.02, dir: -1, axis: 'x', role: 'man', outfit: { id: 'v8c', label: '', kameez: '#6b5e4c', shalwar: '#554a3c', trim: '#40382d' }, skin: 0xedd3b8 },
-    // South Mohalla strictly ON the road (never in fields or Apna Ghar!)
-    { x: 10, baseZ: 22.0, range: 10, speed: 1.05, dir: 1, axis: 'x', role: 'man', outfit: { id: 'v9', label: '', kameez: '#3c4046', shalwar: '#32353b', trim: '#282b2f' }, skin: 0xe6ccb0 },
-    { x: 38, baseZ: 22.0, range: 8, speed: 1.02, dir: -1, axis: 'x', role: 'woman', outfit: { id: 'v10', label: '', kameez: '#8f3f4a', shalwar: '#70313a', trim: '#54242b' }, skin: 0xefd7be },
-    { x: -12, baseZ: 22.0, range: 7, speed: 0.98, dir: 1, axis: 'x', role: 'woman', outfit: { id: 'v10b', label: '', kameez: '#4c7091', shalwar: '#3b5873', trim: '#2d4459' }, skin: 0xf2dfc8 },
-    // North Bypass strictly ON the road (never in fodder field!)
-    { x: 18, baseZ: -34.0, range: 10, speed: 1.0, dir: 1, axis: 'x', role: 'man', outfit: { id: 'v11', label: '', kameez: '#26384d', shalwar: '#1f2d3f', trim: '#182433' }, skin: 0xf0d6ba },
-    { x: 36, baseZ: -34.0, range: 8, speed: 1.02, dir: -1, axis: 'x', role: 'woman', outfit: { id: 'v12', label: '', kameez: '#a86478', shalwar: '#885060', trim: '#6b3e4b' }, skin: 0xedd3b8 },
-    { x: -18, baseZ: -34.0, range: 8, speed: 0.98, dir: 1, axis: 'x', role: 'man', outfit: { id: 'v12b', label: '', kameez: '#5c6e58', shalwar: '#495746', trim: '#384236' }, skin: 0xe6ccb0 },
+    // Cross-road long walkers strictly ON the road shoulders (never in crop fields!)
+    { x: -23, baseZ: -4.2, range: 20, speed: 1.04, dir: 1, axis: 'x', role: 'man', outfit: { id: 'v7', label: '', kameez: '#566b7d', shalwar: '#495a69', trim: '#3b4a56' }, skin: 0xedd3b8 },
+    { x: 25, baseZ: -4.2, range: 20, speed: 1.0, dir: -1, axis: 'x', role: 'woman', outfit: { id: 'v8', label: '', kameez: '#b05b73', shalwar: '#8e485c', trim: '#703848' }, skin: 0xf2dfc8 },
+    { x: -34, baseZ: -4.2, range: 18, speed: 0.98, dir: 1, axis: 'x', role: 'woman', outfit: { id: 'v8b', label: '', kameez: '#3b7d72', shalwar: '#2e635a', trim: '#224a43' }, skin: 0xe8cab0 },
+    { x: 38, baseZ: -4.2, range: 18, speed: 1.06, dir: -1, axis: 'x', role: 'man', outfit: { id: 'v8c', label: '', kameez: '#6b5e4c', shalwar: '#554a3c', trim: '#40382d' }, skin: 0xedd3b8 },
+    // South Mohalla long walkers strictly ON the road (never in fields or Apna Ghar!)
+    { x: 10, baseZ: 22.0, range: 24, speed: 1.06, dir: 1, axis: 'x', role: 'man', outfit: { id: 'v9', label: '', kameez: '#3c4046', shalwar: '#32353b', trim: '#282b2f' }, skin: 0xe6ccb0 },
+    { x: 28, baseZ: 22.0, range: 22, speed: 1.02, dir: -1, axis: 'x', role: 'woman', outfit: { id: 'v10', label: '', kameez: '#8f3f4a', shalwar: '#70313a', trim: '#54242b' }, skin: 0xefd7be },
+    { x: -12, baseZ: 22.0, range: 22, speed: 1.0, dir: 1, axis: 'x', role: 'woman', outfit: { id: 'v10b', label: '', kameez: '#4c7091', shalwar: '#3b5873', trim: '#2d4459' }, skin: 0xf2dfc8 },
+    // North Bypass long walkers strictly ON the road (never in fodder field!)
+    { x: 18, baseZ: -34.0, range: 24, speed: 1.04, dir: 1, axis: 'x', role: 'man', outfit: { id: 'v11', label: '', kameez: '#26384d', shalwar: '#1f2d3f', trim: '#182433' }, skin: 0xf0d6ba },
+    { x: 36, baseZ: -34.0, range: 20, speed: 1.02, dir: -1, axis: 'x', role: 'woman', outfit: { id: 'v12', label: '', kameez: '#a86478', shalwar: '#885060', trim: '#6b3e4b' }, skin: 0xedd3b8 },
+    { x: -18, baseZ: -34.0, range: 22, speed: 1.0, dir: 1, axis: 'x', role: 'man', outfit: { id: 'v12b', label: '', kameez: '#5c6e58', shalwar: '#495746', trim: '#384236' }, skin: 0xe6ccb0 },
     // Active daily-life NPCs at Mandi, Chakki, Dairy Shop, Workshop, Dhaba & Kisan Motors (NONE near Apna Ghar!)
     { x: -24, baseZ: -9.8, range: 0, speed: 0, dir: 1, role: 'man', outfit: { id: 'v13', label: '', kameez: '#2c6644', shalwar: '#245236', trim: '#1c402a' }, skin: 0xefd7be }, // Mandi trader
     { x: 41, baseZ: -9.8, range: 0, speed: 0, dir: 1, role: 'man', outfit: { id: 'v14', label: '', kameez: '#255880', shalwar: '#1f496b', trim: '#193b57' }, skin: 0xf2dfc8 }, // Milk & Egg shopkeeper
@@ -2353,8 +2404,9 @@ export function buildVillageWorld(
       casualTrousers: role === 'doctor',
       isNpc: true,
       role,
+      scope: 'village',
       variantSeed: idx,
-      scale: role === 'woman' ? 0.94 : idx === 0 ? 1.0 : 0.97,
+      scale: role === 'woman' ? 0.98 : 1.0,
     });
     npc.root.position.set(vc.x, 0, vc.baseZ);
     if (vc.fixedYaw !== undefined) {
@@ -2386,21 +2438,102 @@ export function buildVillageWorld(
     spawn: { x: -24.0, z: 24.4, yaw: 0 }, // Directly in front of your own Apna Ghar!
     cameraYaw: 0,
     getDynamicObstacles: () => {
-      const list: Array<{ x: number; z: number; rx: number; rz: number }> = [];
+      const list: Array<{ x: number; z: number; rx: number; rz: number; kind?: 'vehicle' | 'npc'; id?: string }> = [];
       for (const vt of movingVillageTraffic) {
         const alongX = vt.axis === 'x';
-        const halfLen = vt.pose === 'bus' ? 4.2 : vt.pose === 'bike' ? 1.05 : 2.18;
-        const halfWid = vt.pose === 'bus' ? 1.28 : vt.pose === 'bike' ? 0.5 : 1.05;
+        const halfLen = vt.pose === 'bus' ? 4.2 : vt.pose === 'bike' ? 1.05 : vt.pose === 'tractor' ? 2.0 : 2.18;
+        const halfWid = vt.pose === 'bus' ? 1.28 : vt.pose === 'bike' ? 0.5 : vt.pose === 'tractor' ? 1.15 : 1.05;
         list.push({
           x: vt.mesh.position.x,
           z: vt.mesh.position.z,
           rx: alongX ? halfLen : halfWid,
           rz: alongX ? halfWid : halfLen,
+          kind: 'vehicle',
+        });
+      }
+      for (const n of npcs) {
+        list.push({
+          x: n.char.root.position.x,
+          z: n.char.root.position.z,
+          rx: 0.34,
+          rz: 0.34,
+          kind: 'npc',
         });
       }
       return list;
     },
-    update: (elapsed, delta, lampGlow) => {
+    getNearestTrafficVehicle: (x, z, maxDist) => {
+      let best: { id: string; name: string; type: 'bike' | 'tractor' | 'rickshaw' | 'car'; x: number; z: number; dist: number } | null = null;
+      for (const vt of movingVillageTraffic) {
+        const d = Math.hypot(vt.mesh.position.x - x, vt.mesh.position.z - z);
+        if (d <= maxDist && (!best || d < best.dist)) {
+          const spec = getGlbVehicleSpec(vt.modelId);
+          best = {
+            id: vt.id,
+            name: vt.name,
+            type: spec?.physicsType ?? (vt.pose === 'bike' ? 'bike' : vt.pose === 'tractor' ? 'tractor' : 'car'),
+            x: vt.mesh.position.x,
+            z: vt.mesh.position.z,
+            dist: d,
+          };
+        }
+      }
+      return best;
+    },
+    hijackTrafficVehicle: (id) => {
+      const idx = movingVillageTraffic.findIndex((t) => t.id === id);
+      if (idx < 0) return null;
+      const [vt] = movingVillageTraffic.splice(idx, 1);
+      const spec = getGlbVehicleSpec(vt.modelId);
+      const yaw = vt.mesh.rotation.y;
+      const sideDist = vt.pose === 'bike' ? 1.15 : vt.pose === 'bus' ? 1.85 : 1.55;
+      let dropX = THREE.MathUtils.clamp(vt.mesh.position.x + Math.cos(yaw) * sideDist, -82, 82);
+      let dropZ = THREE.MathUtils.clamp(vt.mesh.position.z - Math.sin(yaw) * sideDist, -82, 72);
+      for (const b of colliders) {
+        if (dropX > b.minX - 0.5 && dropX < b.maxX + 0.5 && dropZ > b.minZ - 0.5 && dropZ < b.maxZ + 0.5) {
+          dropX = THREE.MathUtils.clamp(vt.mesh.position.x - Math.cos(yaw) * sideDist, -82, 82);
+          dropZ = THREE.MathUtils.clamp(vt.mesh.position.z + Math.sin(yaw) * sideDist, -82, 72);
+          break;
+        }
+      }
+      vt.mesh.remove(vt.driver.root);
+      vt.driver.root.position.set(dropX, groundHeightAt(dropX, dropZ), dropZ);
+      vt.driver.root.rotation.set(0, Math.atan2(vt.mesh.position.x - dropX, vt.mesh.position.z - dropZ), 0);
+      vt.driver.root.visible = true;
+      vt.driver.updatePose('stand', 0.016, 0, 0);
+      group.add(vt.driver.root);
+      npcs.push({
+        char: vt.driver,
+        baseZ: dropZ,
+        baseX: dropX,
+        x: dropX,
+        range: 0,
+        speed: 0,
+        dir: 1,
+        phase: 0,
+      });
+      const drv: DrivableVehicle = {
+        id: vt.id,
+        name: spec?.name ?? vt.name,
+        type: spec?.physicsType ?? (vt.pose === 'bike' ? 'bike' : vt.pose === 'tractor' ? 'tractor' : 'car'),
+        mesh: vt.mesh,
+        x: vt.mesh.position.x,
+        z: vt.mesh.position.z,
+        yaw,
+        speed: 0,
+        maxSpeed: spec?.maxSpeed ?? 16.5,
+        accel: spec?.accel ?? 12.0,
+        turnRate: spec?.turnRate ?? 2.0,
+        fuel: 84,
+        heavyHorn: spec?.heavyHorn,
+        cameraDist: spec?.cameraDist ?? 6.8,
+        cameraHeight: spec?.cameraHeight ?? 2.1,
+        seatOffset: spec?.seatOffset ?? { x: 0, y: 0.44, z: -0.08 },
+      };
+      vehicles.push(drv);
+      return drv;
+    },
+    update: (elapsed, delta, lampGlow, actorState) => {
       for (const m of lampBulbs) {
         m.emissiveIntensity = 0.15 + lampGlow * 0.95;
       }
@@ -2421,64 +2554,254 @@ export function buildVillageWorld(
         s.sprite.scale.set(sc, sc, 1);
       }
 
-      // Live moving village cross-road traffic + seated NPC riders
-      for (const vt of movingVillageTraffic) {
-        if (vt.axis === 'x') {
-          vt.mesh.position.x += vt.dir * vt.speed * delta;
-          if (vt.dir > 0 && vt.mesh.position.x > vt.max) vt.mesh.position.x = vt.min;
-          if (vt.dir < 0 && vt.mesh.position.x < vt.min) vt.mesh.position.x = vt.max;
+      // Live moving village traffic with real-life braking & full stop before obstacles!
+      const overlapsAhead = (
+        ax: number,
+        az: number,
+        halfLen: number,
+        halfWid: number,
+        axis: 'x' | 'z',
+        dir: 1 | -1,
+        lookAhead: number,
+        bx: number,
+        bz: number,
+        brx: number,
+        brz: number,
+      ) => {
+        if (axis === 'x') {
+          const forwardDist = (bx - ax) * dir;
+          const lateralDist = Math.abs(bz - az);
+          return forwardDist > -halfLen * 0.4 && forwardDist < halfLen + brx + lookAhead && lateralDist < halfWid + brz + 0.25;
         } else {
-          vt.mesh.position.z += vt.dir * vt.speed * delta;
-          if (vt.dir > 0 && vt.mesh.position.z > vt.max) vt.mesh.position.z = vt.min;
-          if (vt.dir < 0 && vt.mesh.position.z < vt.min) vt.mesh.position.z = vt.max;
+          const forwardDist = (bz - az) * dir;
+          const lateralDist = Math.abs(bx - ax);
+          return forwardDist > -halfLen * 0.4 && forwardDist < halfLen + brz + lookAhead && lateralDist < halfWid + brx + 0.25;
         }
-        vt.driver.updatePose(vt.pose === 'bus' ? 'car' : vt.pose, delta, elapsed, 0);
+      };
+
+      scenicBorder.update(elapsed);
+
+      const laneClearAt = (
+        ax: number,
+        az: number,
+        halfLen: number,
+        halfWid: number,
+        axis: 'x' | 'z',
+        dir: 1 | -1,
+        lookAhead: number,
+        selfIdx: number,
+      ) => {
+        if (actorState && overlapsAhead(ax, az, halfLen, halfWid, axis, dir, lookAhead, actorState.playerX, actorState.playerZ, actorState.playerR, actorState.playerR)) {
+          return false;
+        }
+        if (actorState) {
+          for (const pv of actorState.parkedVehicles) {
+            if (overlapsAhead(ax, az, halfLen, halfWid, axis, dir, lookAhead * 0.85, pv.x, pv.z, pv.rx, pv.rz)) {
+              return false;
+            }
+          }
+        }
+        for (let oj = 0; oj < movingVillageTraffic.length; oj++) {
+          if (oj === selfIdx) continue;
+          const ot = movingVillageTraffic[oj];
+          const oAlongX = ot.axis === 'x';
+          const oLen = ot.pose === 'bus' ? 4.2 : ot.pose === 'bike' ? 1.05 : ot.pose === 'tractor' ? 2.0 : 2.18;
+          const oWid = ot.pose === 'bus' ? 1.28 : ot.pose === 'bike' ? 0.5 : ot.pose === 'tractor' ? 1.15 : 1.05;
+          if (overlapsAhead(ax, az, halfLen, halfWid, axis, dir, lookAhead, ot.mesh.position.x, ot.mesh.position.z, oAlongX ? oLen : oWid, oAlongX ? oWid : oLen)) {
+            return false;
+          }
+        }
+        for (const n of npcs) {
+          if (overlapsAhead(ax, az, halfLen, halfWid, axis, dir, 1.6, n.char.root.position.x, n.char.root.position.z, 0.36, 0.36)) {
+            return false;
+          }
+        }
+        return true;
+      };
+
+      const sideFreeOfColliders = (cx: number, cz: number, rx: number, rz: number) => {
+        for (const b of colliders) {
+          if (cx + rx > b.minX && cx - rx < b.maxX && cz + rz > b.minZ && cz - rz < b.maxZ) return false;
+        }
+        return true;
+      };
+
+      for (let vi = 0; vi < movingVillageTraffic.length; vi++) {
+        const vt = movingVillageTraffic[vi];
+        const vx = vt.mesh.position.x;
+        const vz = vt.mesh.position.z;
+        const halfLen = vt.pose === 'bus' ? 4.2 : vt.pose === 'bike' ? 1.05 : vt.pose === 'tractor' ? 2.0 : 2.18;
+        const halfWid = vt.pose === 'bus' ? 1.28 : vt.pose === 'bike' ? 0.5 : vt.pose === 'tractor' ? 1.15 : 1.05;
+
+        const aheadClear = laneClearAt(vx, vz, halfLen, halfWid, vt.axis, vt.dir, 2.7, vi);
+        let desiredOffset = vt.laneOffset;
+        let mustStop = !aheadClear;
+
+        if (!aheadClear) {
+          vt.waitTime += delta;
+          vt.hornCooldown -= delta;
+
+          // Smart side-lane overtake check so Village traffic passes safely around stopped vehicles
+          const shift = vt.pose === 'bike' ? 1.8 : 2.65;
+          if (vt.waitTime > 0.32) {
+            const tryOffsets = [shift, -shift];
+            let foundPass = false;
+            for (const cand of tryOffsets) {
+              const targetLane = vt.baseLane + cand;
+              const cx = vt.axis === 'x' ? vx : targetLane;
+              const cz = vt.axis === 'x' ? targetLane : vz;
+              const sideClear = sideFreeOfColliders(cx, cz, vt.axis === 'x' ? halfLen : halfWid + 0.15, vt.axis === 'x' ? halfWid + 0.15 : halfLen);
+              if (sideClear && laneClearAt(cx, cz, halfLen, halfWid, vt.axis, vt.dir, 3.2, vi)) {
+                desiredOffset = cand;
+                mustStop = false;
+                foundPass = true;
+                break;
+              }
+            }
+            // Polite realistic horn when stuck behind player or jammed vehicle
+            if (!foundPass && vt.hornCooldown <= 0) {
+              vt.hornCooldown = 3.2;
+              actorState?.onTrafficHorn?.(vx, vz, vt.pose === 'bus' || vt.pose === 'tractor');
+            }
+          }
+        } else {
+          vt.waitTime = 0;
+          vt.hornCooldown = Math.max(0.8, vt.hornCooldown - delta);
+          if (Math.abs(vt.laneOffset) > 0.05) {
+            const hx = vt.axis === 'x' ? vx : vt.baseLane;
+            const hz = vt.axis === 'x' ? vt.baseLane : vz;
+            if (laneClearAt(hx, hz, halfLen, halfWid, vt.axis, vt.dir, 3.0, vi)) {
+              desiredOffset = 0;
+            }
+          }
+        }
+
+        const prevOffset = vt.laneOffset;
+        vt.laneOffset = THREE.MathUtils.damp(vt.laneOffset, desiredOffset, 3.4, delta);
+        const offsetVel = (vt.laneOffset - prevOffset) / Math.max(0.001, delta);
+
+        const targetSpd = mustStop ? 0 : vt.laneOffset !== 0 ? vt.speed * 0.85 : vt.speed;
+        const curSpd = THREE.MathUtils.damp(vt.curSpeed ?? vt.speed, targetSpd, mustStop ? 9.5 : 3.2, delta);
+        vt.curSpeed = curSpd < 0.05 && mustStop ? 0 : curSpd;
+
+        const baseYaw = vt.axis === 'z' ? (vt.dir > 0 ? 0 : Math.PI) : (vt.dir > 0 ? Math.PI * 0.5 : -Math.PI * 0.5);
+        const steerAngle = THREE.MathUtils.clamp(offsetVel * (vt.axis === 'z' ? vt.dir * 0.08 : -vt.dir * 0.08), -0.26, 0.26);
+        vt.mesh.rotation.y = THREE.MathUtils.damp(vt.mesh.rotation.y, baseYaw + steerAngle, 8, delta);
+
+        if (vt.axis === 'x') {
+          vt.mesh.position.z = vt.baseLane + vt.laneOffset;
+          vt.mesh.position.x += vt.dir * vt.curSpeed * delta;
+          if (vt.dir > 0 && vt.mesh.position.x > vt.max) { vt.mesh.position.x = vt.min; vt.laneOffset = 0; vt.mesh.position.z = vt.baseLane; }
+          if (vt.dir < 0 && vt.mesh.position.x < vt.min) { vt.mesh.position.x = vt.max; vt.laneOffset = 0; vt.mesh.position.z = vt.baseLane; }
+        } else {
+          vt.mesh.position.x = vt.baseLane + vt.laneOffset;
+          vt.mesh.position.z += vt.dir * vt.curSpeed * delta;
+          if (vt.dir > 0 && vt.mesh.position.z > vt.max) { vt.mesh.position.z = vt.min; vt.laneOffset = 0; vt.mesh.position.x = vt.baseLane; }
+          if (vt.dir < 0 && vt.mesh.position.z < vt.min) { vt.mesh.position.z = vt.max; vt.laneOffset = 0; vt.mesh.position.x = vt.baseLane; }
+        }
+        if (vt.driver.root.visible) {
+          vt.driver.updatePose(vt.pose === 'bus' ? 'car' : vt.pose, delta, elapsed, steerAngle * 2.5);
+        }
       }
 
-      // Active villagers walking N-S and E-W road shoulders (strictly collision-checked!)
-      for (const n of npcs) {
+      // Active villagers walking with real-life collision stopping & distance LOD for buttery mobile FPS
+      const pPosX = actorState?.playerX ?? 0;
+      const pPosZ = actorState?.playerZ ?? 0;
+      for (let ni = 0; ni < npcs.length; ni++) {
+        const n = npcs[ni];
+        const px = n.char.root.position.x;
+        const pz = n.char.root.position.z;
+        const distSq = (px - pPosX) * (px - pPosX) + (pz - pPosZ) * (pz - pPosZ);
+        if (distSq > 72 * 72) {
+          n.char.root.visible = false;
+          continue;
+        }
+        n.char.root.visible = true;
+        const nearPlayer = distSq <= 34 * 34;
+
         if (n.speed > 0) {
-          if (n.axis === 'x') {
-            const originX = n.baseX ?? n.x;
-            const nextX = n.char.root.position.x + n.dir * n.speed * delta;
-            const pz = n.char.root.position.z;
-            let blocked = false;
-            for (const b of colliders) {
-              if (nextX > b.minX - 0.35 && nextX < b.maxX + 0.35 && pz > b.minZ - 0.35 && pz < b.maxZ + 0.35) {
-                blocked = true;
-                break;
-              }
-            }
-            if (blocked || nextX > originX + n.range || nextX < originX - n.range) {
-              n.dir = n.dir > 0 ? -1 : 1;
-            } else {
-              n.char.root.position.x = nextX;
-            }
-            n.char.root.rotation.y = n.dir > 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
-          } else {
-            const nextZ = n.char.root.position.z + n.dir * n.speed * delta;
-            const px = n.char.root.position.x;
-            let blocked = false;
-            for (const b of colliders) {
-              if (px > b.minX - 0.35 && px < b.maxX + 0.35 && nextZ > b.minZ - 0.35 && nextZ < b.maxZ + 0.35) {
-                blocked = true;
-                break;
-              }
-            }
-            if (blocked || nextZ > n.baseZ + n.range || nextZ < n.baseZ - n.range) {
-              n.dir = n.dir > 0 ? -1 : 1;
-            } else {
-              n.char.root.position.z = nextZ;
-            }
-            n.char.root.rotation.y = n.dir > 0 ? 0 : Math.PI;
+          if (n.waitTimer && n.waitTimer > 0) {
+            n.waitTimer = Math.max(0, n.waitTimer - delta);
           }
-          n.char.updateAnimation(delta, elapsed + n.phase, 0.42, 0);
-        } else {
+          const step = n.dir * n.speed * delta;
+          const nextX = n.axis === 'x' ? px + step : px;
+          const nextZ = n.axis === 'x' ? pz : pz + step;
+          let wallBlocked = false;
+          let actorBlocked = false;
+
+          for (const b of colliders) {
+            if (nextX > b.minX - 0.36 && nextX < b.maxX + 0.36 && nextZ > b.minZ - 0.36 && nextZ < b.maxZ + 0.36) {
+              wallBlocked = true;
+              break;
+            }
+          }
+          if (!wallBlocked && actorState) {
+            const dP = Math.hypot(nextX - actorState.playerX, nextZ - actorState.playerZ);
+            if (dP < actorState.playerR + 0.44) actorBlocked = true;
+            if (!actorBlocked) {
+              for (const pv of actorState.parkedVehicles) {
+                if (Math.abs(nextX - pv.x) < pv.rx + 0.38 && Math.abs(nextZ - pv.z) < pv.rz + 0.38) {
+                  wallBlocked = true;
+                  break;
+                }
+              }
+            }
+          }
+          if (!wallBlocked && !actorBlocked) {
+            for (const vt of movingVillageTraffic) {
+              const alongX = vt.axis === 'x';
+              const vLen = vt.pose === 'bus' ? 4.4 : vt.pose === 'bike' ? 1.2 : 2.3;
+              const vWid = vt.pose === 'bus' ? 1.45 : vt.pose === 'bike' ? 0.65 : 1.2;
+              if (Math.abs(nextX - vt.mesh.position.x) < (alongX ? vLen : vWid) + 0.55 && Math.abs(nextZ - vt.mesh.position.z) < (alongX ? vWid : vLen) + 0.55) {
+                actorBlocked = true;
+                break;
+              }
+            }
+          }
+          if (!wallBlocked && !actorBlocked) {
+            for (let oj = 0; oj < npcs.length; oj++) {
+              if (oj === ni) continue;
+              const on = npcs[oj];
+              const dN = Math.hypot(nextX - on.char.root.position.x, nextZ - on.char.root.position.z);
+              const curD = Math.hypot(px - on.char.root.position.x, pz - on.char.root.position.z);
+              if (dN < 0.72 && dN < curD) {
+                actorBlocked = true;
+                break;
+              }
+            }
+          }
+
+          const outOfRange =
+            n.axis === 'x'
+              ? nextX > (n.baseX ?? n.x) + n.range || nextX < (n.baseX ?? n.x) - n.range
+              : nextZ > n.baseZ + n.range || nextZ < n.baseZ - n.range;
+
+          let movedAmt = 0;
+          if (wallBlocked || outOfRange) {
+            n.dir = n.dir > 0 ? -1 : 1;
+            n.waitTimer = 0.25;
+          } else if (actorBlocked) {
+            movedAmt = 0;
+          } else {
+            n.char.root.position.x = nextX;
+            n.char.root.position.z = nextZ;
+            movedAmt = 0.42;
+          }
+
+          if (n.axis === 'x') n.char.root.rotation.y = n.dir > 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
+          else n.char.root.rotation.y = n.dir > 0 ? 0 : Math.PI;
+
+          if (nearPlayer) {
+            n.curSpeed = THREE.MathUtils.damp(n.curSpeed ?? 0, movedAmt, 10, delta);
+            n.char.updateAnimation(delta, elapsed + n.phase, n.curSpeed, 0);
+          }
+        } else if (nearPlayer) {
           n.char.updateAnimation(delta, elapsed + n.phase, 0, 0);
         }
       }
     },
     dispose: () => {
+      scenicBorder.dispose();
       for (const n of npcs) n.char.dispose();
       for (const vt of movingVillageTraffic) vt.driver.dispose();
       for (const g of extraGeos) g.dispose();

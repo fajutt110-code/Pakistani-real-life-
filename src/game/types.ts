@@ -102,16 +102,16 @@ export const TIME_PRESETS: Record<TimeOfDay, TimePreset> = {
     sunIntensity: 2.55,
     hemiSky: 0x9ec4ea,
     hemiGround: 0x8f7455,
-    hemiIntensity: 0.96,
+    hemiIntensity: 1.16,
     fillColor: 0xbad6f2,
-    fillIntensity: 0.56,
-    skyTop: 0x3b74b8,
-    skyMid: 0x8db4d8,
-    skyHorizon: 0xe6dac6,
-    fogColor: 0xdfd4c2,
-    fogDensityVillage: 0.0018,
-    fogDensityCity: 0.0015,
-    exposure: 1.04,
+    fillIntensity: 0.68,
+    skyTop: 0x2b6ec4,
+    skyMid: 0x7cb4e8,
+    skyHorizon: 0xece3d4,
+    fogColor: 0xe2d8c8,
+    fogDensityVillage: 0.0014,
+    fogDensityCity: 0.0012,
+    exposure: 1.06,
     lampGlow: 0.1,
   },
   noon: {
@@ -289,7 +289,24 @@ export interface WorldContext {
     growth: number,
     cropHex?: number,
   ) => void;
-  getDynamicObstacles?: () => Array<{ x: number; z: number; rx: number; rz: number }>;
-  update: (elapsed: number, delta: number, lampGlow: number) => void;
+  getDynamicObstacles?: () => Array<{ x: number; z: number; rx: number; rz: number; kind?: 'vehicle' | 'npc'; id?: string }>;
+  getNearestTrafficVehicle?: (
+    x: number,
+    z: number,
+    maxDist: number,
+  ) => { id: string; name: string; type: 'bike' | 'tractor' | 'rickshaw' | 'car'; x: number; z: number; dist: number } | null;
+  hijackTrafficVehicle?: (id: string) => DrivableVehicle | null;
+  update: (
+    elapsed: number,
+    delta: number,
+    lampGlow: number,
+    actorState?: {
+      playerX: number;
+      playerZ: number;
+      playerR: number;
+      parkedVehicles: Array<{ id: string; x: number; z: number; rx: number; rz: number }>;
+      onTrafficHorn?: (x: number, z: number, heavy: boolean) => void;
+    },
+  ) => void;
   dispose: () => void;
 }

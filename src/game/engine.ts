@@ -95,14 +95,12 @@ const _desiredLookAt = new THREE.Vector3();
 const _currentLookAt = new THREE.Vector3();
 const _snappedTarget = new THREE.Vector3();
 
-function detectSoftwareWebGL(): boolean {
+function isRendererSoftwareGL(renderer: THREE.WebGLRenderer): boolean {
   try {
-    const gl = document.createElement('canvas').getContext('webgl2');
-    if (!gl) return true;
+    const gl = renderer.getContext();
     const ext = gl.getExtension('WEBGL_debug_renderer_info');
     const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
-    const gpu = String(gl.getParameter(param));
-    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    const gpu = String(gl.getParameter(param) || '');
     return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
   } catch {
     return false;
@@ -113,14 +111,15 @@ export function createSimulatorEngine(
   container: HTMLElement,
   callbacks: EngineCallbacks = {},
 ): SimulatorEngine {
-  const isSoftwareGl = detectSoftwareWebGL();
   const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
   const sfx = createSoundFX();
 
+  // Create a SINGLE WebGL context (avoids double-context blank screens on mobile Google App WebView)
   const renderer = new THREE.WebGLRenderer({
-    antialias: !isSoftwareGl,
+    antialias: !isMobile,
     powerPreference: 'high-performance',
   });
+  const isSoftwareGl = isRendererSoftwareGL(renderer);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = TIME_PRESETS.morning.exposure;
@@ -129,12 +128,21 @@ export function createSimulatorEngine(
 
   let currentQuality: QualityMode = 'balanced';
   let shadowMapSize = isMobile ? 512 : 1024;
-  const shadowBound = 24;
+  const shadowBound = 32;
 
   const applyPixelRatio = () => {
     if (isSoftwareGl) renderer.setPixelRatio(1);
-    else if (currentQuality === 'balanced') renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.35));
-    else renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+    else if (isMobile) {
+      renderer.setPixelRatio(
+        currentQuality === 'balanced'
+          ? 1.0
+          : Math.min(window.devicePixelRatio || 1, 1.25),
+      );
+    } else if (currentQuality === 'balanced') {
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
+    } else {
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.55));
+    }
   };
   applyPixelRatio();
 
@@ -155,10 +163,11 @@ export function createSimulatorEngine(
   const pmremGenerator = new THREE.PMREMGenerator(renderer);
   const envTarget = pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
   scene.environment = envTarget.texture;
-  scene.environmentIntensity = 0.8;
+  scene.environmentIntensity = 0.85;
   pmremGenerator.dispose();
 
-  const camera = new THREE.PerspectiveCamera(50, initW / initH, 0.15, 280);
+  const baseFov = isMobile ? 52 : 50;
+  const camera = new THREE.PerspectiveCamera(baseFov, initW / initH, 0.2, 480);
 
   const sky = createSkyDome();
   scene.add(sky.mesh);
@@ -171,10 +180,11 @@ export function createSimulatorEngine(
   sunLight.shadow.camera.right = shadowBound;
   sunLight.shadow.camera.top = shadowBound;
   sunLight.shadow.camera.bottom = -shadowBound;
-  sunLight.shadow.camera.near = 2;
-  sunLight.shadow.camera.far = 88;
-  sunLight.shadow.bias = -0.0006;
-  sunLight.shadow.normalBias = 0.05;
+  sunLight.shadow.camera.near = 4;
+  sunLight.shadow.camera.far = 140;
+  sunLight.shadow.bias = -0.0004;
+  sunLight.shadow.normalBias = 0.055;
+  sunLight.shadow.radius = 3.0;
   scene.add(sunLight);
   scene.add(sunLight.target);
 
@@ -204,7 +214,29 @@ export function createSimulatorEngine(
   });
   const rainPoints = new THREE.Points(rainGeo, rainMat);
   rainPoints.visible = false;
+  rainPoints.castShadow = false;
   scene.add(rainPoints);
+
+  // Subtle sunlit dust motes for crisp 3D depth parallax & living atmosphere (1 draw call!)
+  const DUST_COUNT = 68;
+  const dustPositions = new Float32Array(DUST_COUNT * 3);
+  for (let i = 0; i < DUST_COUNT; i++) {
+    dustPositions[i * 3] = (Math.random() - 0.5) * 26;
+    dustPositions[i * 3 + 1] = 0.6 + Math.random() * 5.2;
+    dustPositions[i * 3 + 2] = (Math.random() - 0.5) * 26;
+  }
+  const dustGeo = new THREE.BufferGeometry();
+  dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPositions, 3));
+  const dustMat = new THREE.PointsMaterial({
+    color: 0xfff0cc,
+    size: 0.09,
+    transparent: true,
+    opacity: 0.36,
+    depthWrite: false,
+  });
+  const dustPoints = new THREE.Points(dustGeo, dustMat);
+  dustPoints.castShadow = false;
+  scene.add(dustPoints);
 
   const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   const textures = createTextureBundle(maxAniso);
@@ -305,16 +337,21 @@ export function createSimulatorEngine(
   const playerPos = new THREE.Vector3(0.4, 0, 4.5);
   let playerYaw = Math.PI;
   let playerSpeed = 0;
+  let visualMoveSpeed = 0;
   let lastYaw = playerYaw;
   let autoDir = -1;
   let stepAccum = 0;
 
+  const defaultFollowDist = isMobile ? 5.6 : 5.4;
   let camWorldYaw = 0.14;
-  let camPitch = 0.2;
-  let camDist = 4.6;
+  let camPitch = 0.22;
+  let camDist = defaultFollowDist;
+  let targetCamDist = defaultFollowDist;
   let orbitAngle = 0;
   let camInitialized = false;
   let lastDragTime = 0;
+  let cachedDynObs: Array<{ x: number; z: number; rx: number; rz: number; kind?: 'vehicle' | 'npc'; id?: string }> = [];
+  const parkedVehiclesBuf: Array<{ id: string; x: number; z: number; rx: number; rz: number }> = [];
 
   const keys: Record<string, boolean> = {};
   const joystick = { x: 0, y: 0, run: false };
@@ -353,6 +390,8 @@ export function createSimulatorEngine(
 
     sky.updateTime(preset, _sunDir);
     rainPoints.visible = currentWeather === 'rain';
+    dustPoints.visible = currentWeather !== 'rain';
+    dustMat.color.setHex(currentTime === 'dusk' ? 0xf5d6b0 : currentTime === 'golden' ? 0xffdfb0 : 0xfff4d6);
   };
 
   const detatchHeroToScene = () => {
@@ -364,6 +403,7 @@ export function createSimulatorEngine(
   };
 
   let highwayCooldownUntil = 0;
+  let nextTrafficHornAllowedAt = 0;
 
   const loadWorld = (envId: EnvironmentId, fromHighway = false) => {
     const carryType = fromHighway ? activeVehicle?.type ?? null : null;
@@ -413,6 +453,7 @@ export function createSimulatorEngine(
     lastYaw = playerYaw;
     autoDir = -1;
     playerSpeed = 0;
+    visualMoveSpeed = 0;
 
     hero.root.position.copy(playerPos);
     hero.root.rotation.set(0, playerYaw, 0);
@@ -453,19 +494,30 @@ export function createSimulatorEngine(
     renderer.compile(scene, camera);
   }
 
+  const getVehicleHalfExtents = (v: DrivableVehicle): [number, number] => {
+    if (v.id === 'bus') return [4.15, 1.26];
+    if (v.id === 'taxi') return [2.05, 0.96];
+    if (v.id === 'suv' || v.id === 'range_rover') return [2.38, 1.08];
+    if (v.id === 'gt_race_car') return [2.25, 1.05];
+    if (v.type === 'bike') return [0.95, 0.44];
+    if (v.type === 'rickshaw') return [1.45, 0.88];
+    if (v.type === 'tractor') return [1.9, 1.12];
+    return [2.15, 1.02];
+  };
+
   const resolveCollisions = (
     nextX: number,
     nextZ: number,
-    pad = 0.48,
+    pad = 0.42,
     ignoreVehicleId?: string | null,
   ): [number, number] => {
     if (!activeWorld) return [nextX, nextZ];
     let x = THREE.MathUtils.clamp(nextX, activeWorld.bounds.minX, activeWorld.bounds.maxX);
     let z = THREE.MathUtils.clamp(nextZ, activeWorld.bounds.minZ, activeWorld.bounds.maxZ);
-    const dynObs = activeWorld.getDynamicObstacles?.() ?? [];
+    const dynObs = cachedDynObs;
 
-    // 2 relaxation passes eliminate corner tunneling & wall ghosting
-    for (let iter = 0; iter < 2; iter++) {
+    // 3 relaxation passes eliminate corner tunneling, prop squeezing & wall ghosting
+    for (let iter = 0; iter < 3; iter++) {
       for (const box of activeWorld.colliders) {
         if (x > box.minX - pad && x < box.maxX + pad && z > box.minZ - pad && z < box.maxZ + pad) {
           const dLeft = Math.abs(x - (box.minX - pad));
@@ -480,12 +532,11 @@ export function createSimulatorEngine(
         }
       }
 
-      // Solid parked player/showroom vehicles (never walk or drive straight through cars!)
+      // Solid parked player/showroom vehicles (exact per-vehicle bounding extents!)
       for (const ov of activeWorld.vehicles) {
         if (ignoreVehicleId && ov.id === ignoreVehicleId) continue;
         const alongX = Math.abs(Math.sin(ov.yaw)) > 0.7;
-        const halfLen = ov.type === 'bike' ? 0.95 : ov.type === 'rickshaw' ? 1.35 : ov.type === 'tractor' ? 1.85 : 2.15;
-        const halfWid = ov.type === 'bike' ? 0.42 : ov.type === 'rickshaw' ? 0.85 : ov.type === 'tractor' ? 1.1 : 1.02;
+        const [halfLen, halfWid] = getVehicleHalfExtents(ov);
         const rx = (alongX ? halfLen : halfWid) + pad;
         const rz = (alongX ? halfWid : halfLen) + pad;
         const dx = x - ov.x;
@@ -498,7 +549,7 @@ export function createSimulatorEngine(
         }
       }
 
-      // Solid moving traffic vehicles (cars/rickshaws/bikes/tractors on roads!)
+      // Solid moving traffic vehicles & solid NPCs (never pass through each other!)
       for (const ob of dynObs) {
         const rx = ob.rx + pad;
         const rz = ob.rz + pad;
@@ -557,15 +608,30 @@ export function createSimulatorEngine(
       }
     }
 
+    const nearTraffic = activeWorld.getNearestTrafficVehicle?.(playerPos.x, playerPos.z, 4.9);
+    if (nearTraffic && nearTraffic.dist < bestDist + 0.4) {
+      bestDist = nearTraffic.dist;
+      best = {
+        id: nearTraffic.id,
+        kind: 'vehicle',
+        label: `Take ${nearTraffic.name}`,
+        vehicleId: nearTraffic.id,
+        distance: nearTraffic.dist,
+      };
+    }
+
     return best;
   };
 
-  // --- VISIBLE RIDER/DRIVER MOUNTING ---
+  // --- VISIBLE RIDER/DRIVER MOUNTING (incl. GTA-style NPC vehicle takeover!) ---
   const enterVehicle = (vehicleId?: string): DrivableVehicle | null => {
     if (!activeWorld) return null;
     let target: DrivableVehicle | null = null;
     if (vehicleId) {
       target = activeWorld.vehicles.find((v) => v.id === vehicleId) ?? null;
+      if (!target) {
+        target = activeWorld.hijackTrafficVehicle?.(vehicleId) ?? null;
+      }
     } else {
       let minDist = 4.2;
       for (const v of activeWorld.vehicles) {
@@ -573,6 +639,12 @@ export function createSimulatorEngine(
         if (d < minDist) {
           minDist = d;
           target = v;
+        }
+      }
+      if (!target) {
+        const nearTraffic = activeWorld.getNearestTrafficVehicle?.(playerPos.x, playerPos.z, 5.2);
+        if (nearTraffic) {
+          target = activeWorld.hijackTrafficVehicle?.(nearTraffic.id) ?? null;
         }
       }
     }
@@ -583,8 +655,7 @@ export function createSimulatorEngine(
     playerSpeed = 0;
 
     // Attach hero directly to vehicle mesh; hide inside solid enclosed GLB cars/SUV/bus so nothing pokes out.
-    const spec = getGlbVehicleSpec(target.id);
-    const hideInside = target.type === 'car' || Boolean(spec?.hideRiderInside && target.id !== 'tractor' && target.type !== 'bike');
+    const hideInside = target.type === 'car';
     target.mesh.add(hero.root);
     hero.root.visible = !hideInside;
     hero.root.position.set(target.seatOffset.x, target.seatOffset.y, target.seatOffset.z);
@@ -614,6 +685,8 @@ export function createSimulatorEngine(
 
     v.speed = 0;
     v.mesh.rotation.z = 0;
+    playerSpeed = 0;
+    visualMoveSpeed = 0;
     activeVehicle = null;
     sfx.updateEngine(false, 0);
     sfx.playClick();
@@ -667,15 +740,31 @@ export function createSimulatorEngine(
 
   const clearDrag = () => {
     activeDragPointerId = null;
+    activeTouches.clear();
+    lastPinchDist = null;
+  };
+  const onVisibilityChange = () => {
+    if (document.hidden) clearDrag();
   };
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+    sfx.unlock();
     keys[e.code] = true;
   };
   const onKeyUp = (e: KeyboardEvent) => {
     keys[e.code] = false;
   };
+  const activeTouches = new Map<number, { x: number; y: number }>();
+  let lastPinchDist: number | null = null;
   const onPointerDown = (e: PointerEvent) => {
+    sfx.unlock();
+    activeTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (activeTouches.size === 2) {
+      const pts = Array.from(activeTouches.values());
+      lastPinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      activeDragPointerId = null;
+      return;
+    }
     if (activeDragPointerId !== null) return;
     activeDragPointerId = e.pointerId;
     lastPointerX = e.clientX;
@@ -688,6 +777,24 @@ export function createSimulatorEngine(
     }
   };
   const onPointerMove = (e: PointerEvent) => {
+    if (activeTouches.has(e.pointerId)) {
+      activeTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
+    if (activeTouches.size === 2) {
+      const pts = Array.from(activeTouches.values());
+      const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      if (lastPinchDist !== null) {
+        const deltaPinch = lastPinchDist - dist;
+        if (Math.abs(deltaPinch) > 6) {
+          // Gentle, Play-Store clamped pinch zoom (never flies away or jams inside head!)
+          targetCamDist = THREE.MathUtils.clamp(targetCamDist + deltaPinch * 0.0085, 4.2, 8.2);
+          lastPinchDist = dist;
+        }
+      } else {
+        lastPinchDist = dist;
+      }
+      return;
+    }
     if (activeDragPointerId !== e.pointerId) return;
     const rawDx = e.clientX - lastPointerX;
     const rawDy = e.clientY - lastPointerY;
@@ -696,14 +803,16 @@ export function createSimulatorEngine(
     const dx = isRotatedLandscape ? rawDy : rawDx;
     const dy = isRotatedLandscape ? -rawDx : rawDy;
     lastDragTime = performance.now();
-    camWorldYaw -= dx * 0.0048;
-    camPitch = THREE.MathUtils.clamp(camPitch + dy * 0.0038, 0.04, 0.68);
+    camWorldYaw -= dx * 0.0046;
+    camPitch = THREE.MathUtils.clamp(camPitch + dy * 0.0034, 0.08, 0.56);
   };
   const onPointerUp = (e: PointerEvent) => {
+    activeTouches.delete(e.pointerId);
+    if (activeTouches.size < 2) lastPinchDist = null;
     if (activeDragPointerId === e.pointerId) activeDragPointerId = null;
   };
   const onWheel = (e: WheelEvent) => {
-    camDist = THREE.MathUtils.clamp(camDist + e.deltaY * 0.004, 2.0, 12.5);
+    targetCamDist = THREE.MathUtils.clamp(targetCamDist + e.deltaY * 0.003, 4.2, 8.2);
   };
   const onResize = () => {
     const w = Math.max(1, container.clientWidth);
@@ -712,11 +821,16 @@ export function createSimulatorEngine(
     camera.updateProjectionMatrix();
     renderer.setSize(w, h);
   };
+  let isContextLost = false;
   const onContextLost = (e: Event) => {
     e.preventDefault();
+    isContextLost = true;
+    clearDrag();
     callbacks.onContextLost?.(true);
   };
   const onContextRestored = () => {
+    isContextLost = false;
+    prevTime = performance.now();
     callbacks.onContextLost?.(false);
   };
 
@@ -726,6 +840,7 @@ export function createSimulatorEngine(
   const resizeObserver = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => onResize()) : null;
   resizeObserver?.observe(container);
   window.addEventListener('blur', clearDrag);
+  document.addEventListener('visibilitychange', onVisibilityChange);
   renderer.domElement.addEventListener('pointerdown', onPointerDown);
   renderer.domElement.addEventListener('pointermove', onPointerMove);
   renderer.domElement.addEventListener('pointerup', onPointerUp);
@@ -735,21 +850,30 @@ export function createSimulatorEngine(
   renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
 
   const computeCameraTarget = (dt: number) => {
+    camDist = THREE.MathUtils.damp(camDist, targetCamDist, 10, dt);
+
     if (activeVehicle) {
-      const dist = activeVehicle.cameraDist;
-      const heightOffset = activeVehicle.cameraHeight;
+      const dist = activeVehicle.cameraDist + 0.65;
+      const heightOffset = activeVehicle.cameraHeight + 0.2;
       const horiz = Math.cos(camPitch) * dist;
       const vert = Math.sin(camPitch) * dist;
+      const lookAhead = 1.6;
+      const fwdX = Math.sin(activeVehicle.yaw);
+      const fwdZ = Math.cos(activeVehicle.yaw);
 
-      _desiredLookAt.set(playerPos.x, playerPos.y + heightOffset * 0.72, playerPos.z);
+      _desiredLookAt.set(
+        playerPos.x + fwdX * lookAhead,
+        playerPos.y + heightOffset * 0.72,
+        playerPos.z + fwdZ * lookAhead,
+      );
       _desiredCamPos.set(
         playerPos.x + Math.sin(camWorldYaw) * horiz,
         playerPos.y + heightOffset + vert,
         playerPos.z + Math.cos(camWorldYaw) * horiz,
       );
     } else if (restMode) {
-      const dist = 3.4;
-      const heightOffset = restMode === 'lie' ? 0.55 : 0.95;
+      const dist = 3.8;
+      const heightOffset = restMode === 'lie' ? 0.65 : 1.0;
       const horiz = Math.cos(camPitch) * dist;
       const vert = Math.sin(camPitch) * dist;
 
@@ -764,28 +888,39 @@ export function createSimulatorEngine(
       let heightOffset = 1.48;
       let yawAngle = camWorldYaw;
       let pitchAngle = camPitch;
+      let lookAhead = 0.95;
 
       if (currentCameraMode === 'closeup') {
-        dist = 2.05;
-        heightOffset = 1.38;
-        yawAngle = playerYaw + 0.35;
+        dist = 3.5;
+        heightOffset = 1.42;
+        yawAngle = playerYaw + 0.28;
         pitchAngle = Math.min(pitchAngle, 0.14);
+        lookAhead = 0.3;
       } else if (currentCameraMode === 'wide') {
-        dist = 9.5;
-        heightOffset = 2.0;
-        pitchAngle = 0.26;
+        dist = 8.2;
+        heightOffset = 1.95;
+        pitchAngle = 0.3;
+        lookAhead = 1.3;
       } else if (currentCameraMode === 'orbit') {
         orbitAngle += dt * 0.24;
-        dist = 5.2;
-        heightOffset = 1.42;
+        dist = 5.8;
+        heightOffset = 1.48;
         yawAngle = orbitAngle;
-        pitchAngle = 0.18;
+        pitchAngle = 0.22;
+        lookAhead = 0;
       }
 
       const horiz = Math.cos(pitchAngle) * dist;
       const vert = Math.sin(pitchAngle) * dist;
+      const viewFwdX = -Math.sin(yawAngle);
+      const viewFwdZ = -Math.cos(yawAngle);
 
-      _desiredLookAt.set(playerPos.x, playerPos.y + heightOffset, playerPos.z);
+      // Forward lookahead puts hero cleanly in lower-third like GTA / BGMI mobile!
+      _desiredLookAt.set(
+        playerPos.x + viewFwdX * lookAhead,
+        playerPos.y + heightOffset,
+        playerPos.z + viewFwdZ * lookAhead,
+      );
       _desiredCamPos.set(
         playerPos.x + Math.sin(yawAngle) * horiz,
         playerPos.y + heightOffset + vert,
@@ -796,6 +931,32 @@ export function createSimulatorEngine(
     if (activeWorld) {
       const gAtCam = activeWorld.groundHeightAt(_desiredCamPos.x, _desiredCamPos.z);
       _desiredCamPos.y = Math.max(_desiredCamPos.y, gAtCam + 0.55);
+
+      // Smooth camera wall pullback so buildings never block view or crowd the hero
+      let maxT = 1.0;
+      const sx = _desiredLookAt.x;
+      const sz = _desiredLookAt.z;
+      const dx = _desiredCamPos.x - sx;
+      const dz = _desiredCamPos.z - sz;
+      const camPad = 0.42;
+      for (const box of activeWorld.colliders) {
+        if (box.maxX - box.minX < 2.2 && box.maxZ - box.minZ < 2.2) continue;
+        for (let step = 1; step <= 8; step++) {
+          const t = step / 8;
+          if (t >= maxT) break;
+          const cx = sx + dx * t;
+          const cz = sz + dz * t;
+          if (cx > box.minX - camPad && cx < box.maxX + camPad && cz > box.minZ - camPad && cz < box.maxZ + camPad) {
+            maxT = Math.max(0.52, (step - 1) / 8);
+            break;
+          }
+        }
+      }
+      if (maxT < 1.0) {
+        _desiredCamPos.x = sx + dx * maxT;
+        _desiredCamPos.z = sz + dz * maxT;
+        _desiredCamPos.y = Math.max(_desiredCamPos.y, _desiredLookAt.y + 0.55);
+      }
     }
   };
 
@@ -830,7 +991,14 @@ export function createSimulatorEngine(
     const now = performance.now();
     const delta = Math.min(0.05, Math.max(0.001, (now - prevTime) / 1000));
     prevTime = now;
+    if (isContextLost) {
+      if (!isSoftwareGl) frameId = requestAnimationFrame(tick);
+      return;
+    }
     elapsed += delta;
+
+    // Cache dynamic obstacles ONCE per frame (zero GC inside driving/walking sub-steps!)
+    cachedDynObs = activeWorld?.getDynamicObstacles?.() ?? [];
 
     let isMoving = false;
     let isRunning = false;
@@ -872,8 +1040,10 @@ export function createSimulatorEngine(
       const rawDx = Math.sin(v.yaw) * v.speed * delta;
       const rawDz = Math.cos(v.yaw) * v.speed * delta;
       const moveDist = Math.hypot(rawDx, rawDz);
-      const pad = v.type === 'bike' ? 0.58 : v.type === 'rickshaw' ? 0.95 : v.type === 'tractor' ? 1.38 : 1.18;
-      const steps = Math.max(1, Math.ceil(moveDist / 0.42));
+      const pad = v.id === 'bus' ? 1.4 : v.id === 'taxi' ? 1.05 : v.type === 'bike' ? 0.58 : v.type === 'rickshaw' ? 0.95 : v.type === 'tractor' ? 1.38 : 1.15;
+      const steps = Math.max(1, Math.ceil(moveDist / 0.32));
+      const startX = v.x;
+      const startZ = v.z;
       let rx = v.x;
       let rz = v.z;
       let collided = false;
@@ -881,15 +1051,23 @@ export function createSimulatorEngine(
         const tryX = rx + rawDx / steps;
         const tryZ = rz + rawDz / steps;
         const [cx, cz] = resolveCollisions(tryX, tryZ, pad, v.id);
-        if (Math.abs(cx - tryX) > 0.03 || Math.abs(cz - tryZ) > 0.03) {
+        if (Math.abs(cx - tryX) > 0.02 || Math.abs(cz - tryZ) > 0.02) {
           collided = true;
         }
         rx = cx;
         rz = cz;
       }
       if (collided) {
-        // Real-life solid impact bounce & momentum loss (no wall/car ghosting!)
-        v.speed = Math.abs(v.speed) > 2.2 ? -v.speed * 0.22 : 0;
+        // Real-life solid stop & sliding speed reduction (NO rubber-band reverse bounce / camera shake!)
+        const actualDx = rx - startX;
+        const actualDz = rz - startZ;
+        const fwdDot = Math.sin(v.yaw) * actualDx + Math.cos(v.yaw) * actualDz;
+        const alignedSpeed = fwdDot / Math.max(0.001, delta);
+        if (Math.abs(alignedSpeed) < Math.abs(v.speed) * 0.28) {
+          v.speed = 0;
+        } else {
+          v.speed = Math.sign(v.speed) * Math.min(Math.abs(v.speed), Math.abs(alignedSpeed) * 0.85);
+        }
       }
       v.x = rx;
       v.z = rz;
@@ -897,8 +1075,11 @@ export function createSimulatorEngine(
       v.mesh.position.set(v.x, vy, v.z);
       v.mesh.rotation.y = v.yaw;
 
+      const speedRatio = Math.min(1, Math.abs(v.speed) / Math.max(1, v.maxSpeed));
       const targetLean =
-        v.type === 'bike' ? steerDir * Math.min(1, Math.abs(v.speed) / 7) * 0.16 : 0;
+        Math.abs(v.speed) > 0.3
+          ? steerDir * speedRatio * (v.type === 'bike' ? 0.14 : v.type === 'rickshaw' ? 0.045 : 0.028)
+          : 0;
       v.mesh.rotation.z = THREE.MathUtils.damp(v.mesh.rotation.z, targetLean, 9, delta);
 
       // Keep seated rider/driver actively animated inside/on the vehicle!
@@ -916,7 +1097,11 @@ export function createSimulatorEngine(
         camWorldYaw += yawDiff * (1 - Math.exp(-3.4 * delta));
       }
 
-      sfx.updateEngine(true, Math.abs(v.speed) / v.maxSpeed);
+      sfx.updateEngine(
+        true,
+        Math.abs(v.speed) / Math.max(0.1, v.maxSpeed),
+        v.id === 'bicycle' ? 'bicycle' : v.type,
+      );
     } else if (workingJob) {
       // Physically working on-site during an active job shift!
       playerSpeed = 0;
@@ -968,7 +1153,7 @@ export function createSimulatorEngine(
         const moveX = fwdX * fNorm + rightX * rNorm;
         const moveZ = fwdZ * fNorm + rightZ * rNorm;
         desiredYaw = Math.atan2(moveX, moveZ);
-        targetSpeed = (wantsRun ? 7.8 : 4.6) * mag;
+        targetSpeed = (wantsRun ? 8.6 : 5.1) * mag;
         isRunning = wantsRun && mag > 0.3;
       } else if (currentGait === 'walk' || currentGait === 'run' || currentGait === 'auto') {
         const zMin = currentEnv === 'village' ? -28 : -32;
@@ -976,24 +1161,31 @@ export function createSimulatorEngine(
         if (playerPos.z < zMin) autoDir = 1;
         if (playerPos.z > zMax) autoDir = -1;
         desiredYaw = autoDir < 0 ? Math.PI : 0;
-        targetSpeed = currentGait === 'run' ? 7.4 : 4.3;
+        targetSpeed = currentGait === 'run' ? 8.2 : 4.8;
         isRunning = currentGait === 'run';
       }
 
-      playerSpeed = THREE.MathUtils.damp(playerSpeed, targetSpeed, 11.0, delta);
+      playerSpeed = THREE.MathUtils.damp(playerSpeed, targetSpeed, 14.0, delta);
 
       let diff = desiredYaw - playerYaw;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
       playerYaw += diff * (1 - Math.exp(-10.5 * delta));
-      const turnRate = THREE.MathUtils.clamp((playerYaw - lastYaw) / delta, -2.5, 2.5);
+      let yawDelta = playerYaw - lastYaw;
+      while (yawDelta > Math.PI) yawDelta -= Math.PI * 2;
+      while (yawDelta < -Math.PI) yawDelta += Math.PI * 2;
+      const turnRate = THREE.MathUtils.clamp(yawDelta / delta, -2.5, 2.5);
       lastYaw = playerYaw;
 
+      let actualSpeed = 0;
       if (playerSpeed > 0.02 && activeWorld) {
-        isMoving = true;
-        const nextX = playerPos.x + Math.sin(playerYaw) * playerSpeed * delta;
-        const nextZ = playerPos.z + Math.cos(playerYaw) * playerSpeed * delta;
-        const [rx, rz] = resolveCollisions(nextX, nextZ, 0.48);
+        const prevX = playerPos.x;
+        const prevZ = playerPos.z;
+        const nextX = prevX + Math.sin(playerYaw) * playerSpeed * delta;
+        const nextZ = prevZ + Math.cos(playerYaw) * playerSpeed * delta;
+        const [rx, rz] = resolveCollisions(nextX, nextZ, 0.42);
+        const actualDist = Math.hypot(rx - prevX, rz - prevZ);
+        actualSpeed = actualDist / delta;
         playerPos.x = rx;
         playerPos.z = rz;
         playerPos.y = THREE.MathUtils.damp(
@@ -1003,20 +1195,55 @@ export function createSimulatorEngine(
           delta,
         );
 
-        stepAccum += playerSpeed * delta;
-        const stride = isRunning ? 1.85 : 1.38;
-        if (stepAccum >= stride) {
+        // Stop hero smoothly when blocked by a wall, car, prop, or NPC (no running in place / wall jitter!)
+        if (actualSpeed < playerSpeed * 0.35) {
+          playerSpeed = THREE.MathUtils.damp(playerSpeed, actualSpeed, 14, delta);
+        }
+
+        if (actualSpeed > 0.25) {
+          isMoving = true;
+          stepAccum += actualSpeed * delta;
+          const stride = isRunning ? 1.85 : 1.38;
+          if (stepAccum >= stride) {
+            stepAccum = 0;
+            sfx.playStep();
+          }
+        } else {
           stepAccum = 0;
-          sfx.playStep();
         }
       } else if (activeWorld) {
         playerPos.y = activeWorld.groundHeightAt(playerPos.x, playerPos.z);
         stepAccum = 0;
       }
 
+      visualMoveSpeed = THREE.MathUtils.damp(
+        visualMoveSpeed,
+        actualSpeed > 0.16 ? Math.min(1.0, actualSpeed / 6.8) : 0,
+        12,
+        delta,
+      );
+      if (visualMoveSpeed < 0.015) visualMoveSpeed = 0;
+
       hero.root.position.copy(playerPos);
       hero.root.rotation.set(0, playerYaw, 0);
-      hero.updateAnimation(delta, elapsed, Math.min(1.0, playerSpeed / 6.8), turnRate);
+      hero.updateAnimation(delta, elapsed, visualMoveSpeed, visualMoveSpeed > 0.05 ? turnRate : 0);
+
+      // Gentle Play-Store on-foot camera assist (never fights manual touch dragging!)
+      if (
+        isMoving &&
+        currentCameraMode === 'follow' &&
+        activeDragPointerId === null &&
+        now - lastDragTime > 1500
+      ) {
+        const desiredCamYaw = playerYaw + Math.PI;
+        let yawDiff = desiredCamYaw - camWorldYaw;
+        while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
+        while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
+        if (Math.abs(yawDiff) < Math.PI * 0.65) {
+          camWorldYaw += yawDiff * (1 - Math.exp(-0.85 * delta));
+        }
+      }
+
       sfx.updateEngine(false, 0);
     }
 
@@ -1032,7 +1259,17 @@ export function createSimulatorEngine(
       posAttr.needsUpdate = true;
     }
 
-    // Texel-grid-snapped shadow camera target (ZERO shadow shimmer/flicker!)
+    // Gentle sunlit breeze dust motes around the player
+    if (dustPoints.visible) {
+      dustPoints.position.set(
+        playerPos.x + Math.sin(elapsed * 0.18) * 1.4,
+        0,
+        playerPos.z + Math.cos(elapsed * 0.14) * 1.4,
+      );
+      dustPoints.rotation.y = elapsed * 0.018;
+    }
+
+    // Texel-grid-snapped shadow camera target (ZERO shadow shimmer/flicker or moving edge!)
     const texelWorldSize = (shadowBound * 2) / shadowMapSize;
     _snappedTarget.set(
       Math.round(playerPos.x / texelWorldSize) * texelWorldSize,
@@ -1040,10 +1277,50 @@ export function createSimulatorEngine(
       Math.round(playerPos.z / texelWorldSize) * texelWorldSize,
     );
     sunLight.target.position.copy(_snappedTarget);
-    sunLight.position.copy(_snappedTarget).addScaledVector(_sunDir, 38);
+    sunLight.position.copy(_snappedTarget).addScaledVector(_sunDir, 56);
 
     const timePreset = TIME_PRESETS[currentTime];
-    activeWorld?.update(elapsed, delta, timePreset.lampGlow);
+    parkedVehiclesBuf.length = 0;
+    if (activeWorld) {
+      for (const ov of activeWorld.vehicles) {
+        if (activeVehicle && ov.id === activeVehicle.id) continue;
+        const alongX = Math.abs(Math.sin(ov.yaw)) > 0.7;
+        const [halfLen, halfWid] = getVehicleHalfExtents(ov);
+        parkedVehiclesBuf.push({
+          id: ov.id,
+          x: ov.x,
+          z: ov.z,
+          rx: alongX ? halfLen : halfWid,
+          rz: alongX ? halfWid : halfLen,
+        });
+      }
+    }
+    const playerRadius = activeVehicle ? (activeVehicle.type === 'bike' ? 0.85 : 1.55) : 0.44;
+    activeWorld?.update(elapsed, delta, timePreset.lampGlow, {
+      playerX: playerPos.x,
+      playerZ: playerPos.z,
+      playerR: playerRadius,
+      parkedVehicles: parkedVehiclesBuf,
+      onTrafficHorn: (hx, hz, heavy) => {
+        if (now < nextTrafficHornAllowedAt) return;
+        const dist = Math.hypot(hx - playerPos.x, hz - playerPos.z);
+        if (dist > 28) return;
+        nextTrafficHornAllowedAt = now + 1800;
+        const vol = Math.max(0.18, 1 - dist / 28) * 0.65;
+        sfx.playHorn(heavy, vol);
+      },
+    });
+
+    // Living outdoor soundscape + passing NPC traffic hum
+    sfx.updateAmbient(currentEnv, currentWeather, elapsed);
+    let nearestTrafficDist = 999;
+    for (let i = 0; i < cachedDynObs.length; i++) {
+      const o = cachedDynObs[i];
+      if (o.kind !== 'vehicle') continue;
+      const d = Math.hypot(o.x - playerPos.x, o.z - playerPos.z);
+      if (d < nearestTrafficDist) nearestTrafficDist = d;
+    }
+    sfx.updatePassingTraffic(nearestTrafficDist);
 
     // Update 3D Ground GPS Path Arrow Line & Destination Beacon
     if (activeWaypoint && activeWorld) {
@@ -1096,15 +1373,33 @@ export function createSimulatorEngine(
       _currentLookAt.copy(_desiredLookAt);
       camInitialized = true;
     } else {
-      camera.position.x = THREE.MathUtils.damp(camera.position.x, _desiredCamPos.x, 9, delta);
-      camera.position.y = THREE.MathUtils.damp(camera.position.y, _desiredCamPos.y, 9, delta);
-      camera.position.z = THREE.MathUtils.damp(camera.position.z, _desiredCamPos.z, 9, delta);
-      _currentLookAt.x = THREE.MathUtils.damp(_currentLookAt.x, _desiredLookAt.x, 12, delta);
-      _currentLookAt.y = THREE.MathUtils.damp(_currentLookAt.y, _desiredLookAt.y, 12, delta);
-      _currentLookAt.z = THREE.MathUtils.damp(_currentLookAt.z, _desiredLookAt.z, 12, delta);
+      camera.position.x = THREE.MathUtils.damp(camera.position.x, _desiredCamPos.x, 11.5, delta);
+      camera.position.y = THREE.MathUtils.damp(camera.position.y, _desiredCamPos.y, 11.5, delta);
+      camera.position.z = THREE.MathUtils.damp(camera.position.z, _desiredCamPos.z, 11.5, delta);
+      _currentLookAt.x = THREE.MathUtils.damp(_currentLookAt.x, _desiredLookAt.x, 15, delta);
+      _currentLookAt.y = THREE.MathUtils.damp(_currentLookAt.y, _desiredLookAt.y, 15, delta);
+      _currentLookAt.z = THREE.MathUtils.damp(_currentLookAt.z, _desiredLookAt.z, 15, delta);
     }
-    camera.lookAt(_currentLookAt);
-    sky.updateCamera(camera.position);
+    // Dynamic speed FOV juice (subtle cinematic punch when sprinting or driving fast!)
+    const speedFovBoost = activeVehicle
+      ? Math.min(5.0, (Math.abs(activeVehicle.speed) / Math.max(1, activeVehicle.maxSpeed)) * 5.0)
+      : isRunning
+        ? 2.6
+        : 0;
+    const nextFov = THREE.MathUtils.damp(camera.fov, baseFov + speedFovBoost, 6.5, delta);
+    if (Math.abs(nextFov - camera.fov) > 0.02) {
+      camera.fov = nextFov;
+      camera.updateProjectionMatrix();
+    }
+
+    // Subtle grounded head-bob while walking/sprinting on foot for tactile Play-Store feel
+    const footBob =
+      !activeVehicle && !restMode && visualMoveSpeed > 0.08 && currentCameraMode === 'follow'
+        ? Math.sin(elapsed * (isRunning ? 13.0 : 8.5)) * (isRunning ? 0.036 : 0.02) * visualMoveSpeed
+        : 0;
+    camera.position.y += footBob * 0.35;
+    camera.lookAt(_currentLookAt.x, _currentLookAt.y + footBob * 0.55, _currentLookAt.z);
+    sky.updateCamera(camera.position, elapsed);
 
     renderer.render(scene, camera);
 
@@ -1160,12 +1455,14 @@ export function createSimulatorEngine(
     setCameraMode: (mode) => {
       currentCameraMode = mode;
       if (mode === 'follow') {
-        camDist = 4.6;
-        camPitch = 0.2;
+        targetCamDist = defaultFollowDist;
+        camPitch = 0.22;
       } else if (mode === 'closeup') {
-        camPitch = 0.08;
+        targetCamDist = 3.5;
+        camPitch = 0.14;
       } else if (mode === 'wide') {
-        camPitch = 0.26;
+        targetCamDist = 8.2;
+        camPitch = 0.3;
       } else if (mode === 'orbit') {
         orbitAngle = camWorldYaw;
       }
@@ -1175,13 +1472,14 @@ export function createSimulatorEngine(
       const next = order[(order.indexOf(currentCameraMode) + 1) % order.length];
       currentCameraMode = next;
       if (next === 'follow') {
-        camDist = 4.6;
-        camPitch = 0.2;
+        targetCamDist = defaultFollowDist;
+        camPitch = 0.22;
       } else if (next === 'wide') {
-        camDist = 9.0;
-        camPitch = 0.26;
+        targetCamDist = 8.2;
+        camPitch = 0.3;
       } else {
-        camPitch = 0.08;
+        targetCamDist = 3.5;
+        camPitch = 0.14;
       }
       sfx.playClick();
       return next;
@@ -1463,15 +1761,15 @@ export function createSimulatorEngine(
     resetView: () => {
       if (activeVehicle) {
         camWorldYaw = activeVehicle.yaw + Math.PI;
-        camPitch = activeVehicle.type === 'car' ? 0.16 : 0.22;
+        camPitch = activeVehicle.type === 'car' ? 0.17 : 0.22;
       } else if (activeWorld) {
         camWorldYaw = activeWorld.spawn.yaw + Math.PI + activeWorld.cameraYaw;
-        camPitch = 0.2;
+        camPitch = 0.22;
       } else {
         camWorldYaw = 0.14;
-        camPitch = 0.2;
+        camPitch = 0.22;
       }
-      camDist = 4.6;
+      targetCamDist = defaultFollowDist;
       currentCameraMode = 'follow';
     },
     dispose: () => {
@@ -1484,6 +1782,7 @@ export function createSimulatorEngine(
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('resize', onResize);
       window.removeEventListener('blur', clearDrag);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointermove', onPointerMove);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
@@ -1495,6 +1794,8 @@ export function createSimulatorEngine(
       sfx.dispose();
       rainGeo.dispose();
       rainMat.dispose();
+      dustGeo.dispose();
+      dustMat.dispose();
       arrowGeo.dispose();
       arrowMat.dispose();
       gpsLineGeo.dispose();

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OutfitPreset, OUTFIT_PRESETS } from './types';
 import { TextureBundle } from './textures';
-import { CharacterRole, tryMountCharacterGlb } from './characterLoader';
+import { CharacterRigController, CharacterRole, CharacterScope, tryMountCharacterGlb } from './characterLoader';
 
 export type CharacterPose = 'stand' | 'bike' | 'tractor' | 'rickshaw' | 'car' | 'sit' | 'lie' | 'work';
 
@@ -36,6 +36,7 @@ interface CharacterOptions {
   scale?: number;
   casualTrousers?: boolean;
   role?: CharacterRole;
+  scope?: CharacterScope;
   variantSeed?: number;
 }
 
@@ -570,6 +571,7 @@ export function createPakistaniCharacter(options: CharacterOptions): HumanCharac
     scale = 1.0,
     casualTrousers = false,
     role,
+    scope = 'any',
     variantSeed = 0,
   } = options;
   const resolvedRole: CharacterRole = role ?? (isNpc ? 'man' : 'hero');
@@ -589,7 +591,7 @@ export function createPakistaniCharacter(options: CharacterOptions): HumanCharac
     map: textures.contactShadowMap,
     transparent: true,
     depthWrite: false,
-    opacity: 0.42,
+    opacity: 0.28,
   });
   mats.push(contactMat);
   const contactShadow = new THREE.Mesh(contactGeo, contactMat);
@@ -933,15 +935,27 @@ export function createPakistaniCharacter(options: CharacterOptions): HumanCharac
     });
   }
 
-  // Optional GLB character slot (hero, doctor, molvi, man, woman from /models/manifest.json)
+  // Optional GLB character slot (auto-rigged 14-bone humanoid skeleton!)
+  // Hide old procedural dummy immediately so only the real GLB character appears on load!
+  pelvis.visible = false;
   const glbPivot = new THREE.Group();
   glbPivot.visible = false;
   root.add(glbPivot);
-  let hasGlbModel = false;
-  tryMountCharacterGlb(glbPivot, resolvedRole, variantSeed, isNpc, () => {
-    hasGlbModel = true;
-    pelvis.visible = false;
-  });
+  let glbRig: CharacterRigController | null = null;
+  tryMountCharacterGlb(
+    glbPivot,
+    resolvedRole,
+    scope,
+    variantSeed,
+    isNpc,
+    (rig) => {
+      glbRig = rig;
+      pelvis.visible = false;
+    },
+    () => {
+      pelvis.visible = true;
+    },
+  );
 
   // Animation state
   let gaitPhase = 0;
@@ -995,9 +1009,10 @@ export function createPakistaniCharacter(options: CharacterOptions): HumanCharac
       if (pose === 'stand') {
         contactShadow.visible = true;
         pelvis.rotation.set(0, 0, 0);
-        if (hasGlbModel) {
+        if (glbRig) {
+          glbPivot.position.set(0, 0, 0);
           glbPivot.rotation.set(0, 0, 0);
-          glbPivot.position.set(0, Math.sin(elapsed * 1.8) * 0.008, 0);
+          glbRig.updatePose('stand', elapsed, 0);
         }
         return;
       }
@@ -1034,9 +1049,10 @@ export function createPakistaniCharacter(options: CharacterOptions): HumanCharac
           frontSkirtPivot.rotation.x = -0.08 + beat * 0.04;
           backSkirtPivot.rotation.x = 0.06;
         }
-        if (hasGlbModel) {
-          glbPivot.position.set(0, Math.abs(beat) * 0.025, 0);
-          glbPivot.rotation.set(0.08 + Math.abs(beat) * 0.04, slow * 0.14, 0);
+        if (glbRig) {
+          glbPivot.position.set(0, 0, 0);
+          glbPivot.rotation.set(0, 0, 0);
+          glbRig.updatePose('work', elapsed, 0);
         }
         return;
       }
@@ -1076,9 +1092,10 @@ export function createPakistaniCharacter(options: CharacterOptions): HumanCharac
         for (const lid of headBuilt.eyelids) {
           lid.rotation.x = 0.62;
         }
-        if (hasGlbModel) {
-          glbPivot.position.set(0, 0.14, -0.78);
-          glbPivot.rotation.set(-Math.PI * 0.5, 0, 0);
+        if (glbRig) {
+          glbPivot.position.set(0, 0, 0);
+          glbPivot.rotation.set(0, 0, 0);
+          glbRig.updatePose('lie', elapsed, 0);
         }
         return;
       }
@@ -1150,24 +1167,29 @@ export function createPakistaniCharacter(options: CharacterOptions): HumanCharac
           lid.rotation.x = lidAngle;
         }
       }
-      if (hasGlbModel) {
-        glbPivot.position.set(0, isCar ? -0.45 : isBike ? -0.32 : -0.38, 0);
-        glbPivot.rotation.set(isBike ? 0.2 : 0, 0, isBike ? steerInput * 0.1 : 0);
+      if (glbRig) {
+        glbPivot.position.set(0, 0, 0);
+        glbPivot.rotation.set(0, 0, 0);
+        glbRig.updatePose(pose, elapsed, steerInput);
       }
     },
     updateAnimation: (delta, elapsed, speedNorm, turnRate) => {
       contactShadow.visible = true;
       pelvis.rotation.x = 0;
       const dt = Math.min(delta, 0.05);
-      smoothSpeed = THREE.MathUtils.damp(smoothSpeed, speedNorm, 9, dt);
+      smoothSpeed = THREE.MathUtils.damp(smoothSpeed, speedNorm, speedNorm < 0.02 ? 12 : 9, dt);
+      if (smoothSpeed < 0.008 && speedNorm < 0.01) smoothSpeed = 0;
 
       const moveAmt = THREE.MathUtils.clamp(smoothSpeed, 0, 1);
       const runBlend = THREE.MathUtils.smoothstep(moveAmt, 0.52, 0.95);
 
-      // Stride cadence accelerates from natural walk (6.4 rad/s) to run (11.2 rad/s)
+      // Stride cadence accelerates from natural walk (6.4 rad/s) to run (11.2 rad/s), and settles smoothly when stopped
       const cadence = THREE.MathUtils.lerp(6.4, 11.4, runBlend);
-      if (moveAmt > 0.02) {
+      if (moveAmt > 0.025) {
         gaitPhase += dt * cadence * (0.45 + 0.55 * moveAmt);
+      } else {
+        const nearest = Math.round(gaitPhase / Math.PI) * Math.PI;
+        gaitPhase = THREE.MathUtils.damp(gaitPhase, nearest, 10, dt);
       }
 
       const sinP = Math.sin(gaitPhase);
@@ -1197,13 +1219,10 @@ export function createPakistaniCharacter(options: CharacterOptions): HumanCharac
       // Dynamic pelvis bob keeping grounded stance foot flush on terrain
       const walkBob = Math.abs(Math.sin(gaitPhase)) * THREE.MathUtils.lerp(0.032, 0.068, runBlend) * moveAmt;
       const idleShift = breath * 0.004 * (1 - moveAmt);
-      if (hasGlbModel) {
-        glbPivot.position.set(0, walkBob * 1.15 + idleShift, 0);
-        glbPivot.rotation.set(
-          THREE.MathUtils.lerp(0.0, 0.11, runBlend) * moveAmt,
-          sinP * 0.045 * moveAmt,
-          cosP * 0.028 * moveAmt - turnRate * 0.05,
-        );
+      if (glbRig) {
+        glbPivot.position.set(0, 0, 0);
+        glbPivot.rotation.set(0, 0, 0);
+        glbRig.updateAnimation(elapsed, moveAmt, runBlend, gaitPhase, turnRate);
       }
       pelvis.position.y = HIP_Y - walkBob * 0.45 + idleShift;
       pelvis.rotation.y = sinP * THREE.MathUtils.lerp(0.075, 0.14, runBlend) * moveAmt;

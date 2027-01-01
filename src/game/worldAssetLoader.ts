@@ -283,8 +283,8 @@ function clearAndMount(
   instance.traverse((obj) => {
     if (obj instanceof THREE.Mesh) meshCount++;
   });
-  const allowCast = opts.castShadow === true && meshCount <= 16;
-  const allowReceive = meshCount <= 28;
+  const allowCast = opts.castShadow === true && meshCount <= 6;
+  const allowReceive = meshCount <= 18;
   instance.traverse((obj) => {
     if (obj instanceof THREE.Mesh) {
       obj.castShadow = allowCast;
