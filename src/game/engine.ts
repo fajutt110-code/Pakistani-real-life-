@@ -128,13 +128,13 @@ export function createSimulatorEngine(
   renderer.shadowMap.type = THREE.PCFShadowMap;
 
   let currentQuality: QualityMode = 'balanced';
-  let shadowMapSize = isMobile ? 1024 : 2048;
-  const shadowBound = 28;
+  let shadowMapSize = isMobile ? 512 : 1024;
+  const shadowBound = 24;
 
   const applyPixelRatio = () => {
     if (isSoftwareGl) renderer.setPixelRatio(1);
-    else if (currentQuality === 'balanced') renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
-    else renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2.0));
+    else if (currentQuality === 'balanced') renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.35));
+    else renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
   };
   applyPixelRatio();
 
@@ -163,8 +163,8 @@ export function createSimulatorEngine(
   const sky = createSkyDome();
   scene.add(sky.mesh);
 
-  // Balanced 3-Point Outdoor Lighting Rig (texel-snapped non-flickering shadows)
-  const sunLight = new THREE.DirectionalLight(0xffe6c2, 2.55);
+  // Balanced 3-Point Outdoor Lighting Rig (clean, light, non-flickering soft shadows)
+  const sunLight = new THREE.DirectionalLight(0xffe8c8, 2.05);
   sunLight.castShadow = !isSoftwareGl;
   sunLight.shadow.mapSize.set(shadowMapSize, shadowMapSize);
   sunLight.shadow.camera.left = -shadowBound;
@@ -172,16 +172,16 @@ export function createSimulatorEngine(
   sunLight.shadow.camera.top = shadowBound;
   sunLight.shadow.camera.bottom = -shadowBound;
   sunLight.shadow.camera.near = 2;
-  sunLight.shadow.camera.far = 96;
-  sunLight.shadow.bias = -0.0004;
-  sunLight.shadow.normalBias = 0.04;
+  sunLight.shadow.camera.far = 88;
+  sunLight.shadow.bias = -0.0006;
+  sunLight.shadow.normalBias = 0.05;
   scene.add(sunLight);
   scene.add(sunLight.target);
 
-  const hemiLight = new THREE.HemisphereLight(0x9ec4ea, 0x8f7455, 0.95);
+  const hemiLight = new THREE.HemisphereLight(0xb8d8f8, 0xa38b6d, 1.28);
   scene.add(hemiLight);
 
-  const fillLight = new THREE.DirectionalLight(0xbad6f2, 0.55);
+  const fillLight = new THREE.DirectionalLight(0xcbe2fa, 0.82);
   fillLight.position.set(-22, 16, -18);
   scene.add(fillLight);
 
@@ -215,6 +215,7 @@ export function createSimulatorEngine(
     outfit: OUTFIT_PRESETS[0],
     hasBeard: true,
     isNpc: false,
+    role: 'hero',
   });
   hero.root.userData.keepOnGlbSwap = true;
   scene.add(hero.root);
@@ -1199,7 +1200,7 @@ export function createSimulatorEngine(
       currentQuality = quality;
       applyPixelRatio();
       if (!isSoftwareGl) {
-        shadowMapSize = quality === 'high' ? 1536 : 1024;
+        shadowMapSize = quality === 'high' ? 1024 : 512;
         sunLight.shadow.mapSize.set(shadowMapSize, shadowMapSize);
         sunLight.shadow.map?.dispose();
         sunLight.shadow.map = null;

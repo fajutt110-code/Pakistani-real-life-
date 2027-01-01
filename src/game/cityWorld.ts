@@ -14,6 +14,7 @@ import {
   buildVehicleById,
 } from './props';
 import { createPakistaniCharacter, HumanCharacter } from './character';
+import { CharacterRole } from './characterLoader';
 import { ColliderBox, DrivableVehicle, InteractionZone, WorldContext } from './types';
 import { createExactGlbProp, mountExactGlb, WORLD_GLB } from './worldAssetLoader';
 
@@ -49,6 +50,7 @@ export function buildCityWorld(
     speed: number;
     dir: number;
     phase: number;
+    fixedYaw?: number;
   }> = [];
   const movingTraffic: Array<{
     mesh: THREE.Group;
@@ -421,8 +423,8 @@ export function buildCityWorld(
     );
     glowingWindows.push(signMat);
     const sign = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w - 0.6, 1.35, 0.18)), signMat);
-    sign.position.set(0, 3.75, d * 0.5 + 0.35);
-    sign.castShadow = true;
+    sign.position.set(0, 3.8, d * 0.5 + 0.72);
+    sign.castShadow = false;
     sign.userData.keepOnGlbSwap = true;
     b.add(sign);
 
@@ -663,28 +665,62 @@ export function buildCityWorld(
   bicycle.rotation.y = 0.45;
   group.add(bicycle);
 
-  // --- 7. Animated City Pedestrians Strolling Both Sidewalks ---
-  const pedPresets = [
+  // --- 7. Animated City Pedestrians Strolling Both Sidewalks (Mixed Man & Woman + Duplicated Crowd!) ---
+  const pedPresets: Array<{
+    x: number;
+    baseZ: number;
+    range: number;
+    speed: number;
+    dir: number;
+    kameez: string;
+    shalwar: string;
+    casual: boolean;
+    beard: boolean;
+    role: CharacterRole;
+    y?: number;
+    fixedYaw?: number;
+  }> = [
     // Central Boulevard West Sidewalk (x = -10.4..-11.6, strictly clear of planters at -13.2 & road at -7.8!)
-    { x: -10.6, baseZ: -1, range: 10, speed: 1.15, dir: -1, kameez: '#4c5f72', shalwar: '#405060', casual: false, beard: true },
-    { x: -11.4, baseZ: -10, range: 8, speed: 1.08, dir: 1, kameez: '#b8a994', shalwar: '#a69884', casual: false, beard: false },
-    { x: -10.8, baseZ: -28, range: 8, speed: 1.2, dir: -1, kameez: '#3b4a42', shalwar: '#282c32', casual: true, beard: false },
-    { x: -11.2, baseZ: 8, range: 3.5, speed: 1.02, dir: -1, kameez: '#46525c', shalwar: '#3b454d', casual: false, beard: true },
+    { x: -10.6, baseZ: -1, range: 10, speed: 1.15, dir: -1, kameez: '#4c5f72', shalwar: '#405060', casual: false, beard: true, role: 'man' },
+    { x: -11.4, baseZ: -10, range: 8, speed: 1.08, dir: 1, kameez: '#b8a994', shalwar: '#a69884', casual: false, beard: false, role: 'woman' },
+    { x: -10.8, baseZ: -28, range: 8, speed: 1.2, dir: -1, kameez: '#3b4a42', shalwar: '#282c32', casual: true, beard: false, role: 'woman' },
+    { x: -11.2, baseZ: 8, range: 3.5, speed: 1.02, dir: -1, kameez: '#46525c', shalwar: '#3b454d', casual: false, beard: true, role: 'man' },
+    { x: -10.5, baseZ: 18, range: 7, speed: 1.04, dir: -1, kameez: '#8c3f52', shalwar: '#6b2f3f', casual: false, beard: false, role: 'woman' },
+    { x: -11.5, baseZ: -19, range: 7, speed: 1.1, dir: 1, kameez: '#355c7d', shalwar: '#2b4a64', casual: true, beard: true, role: 'man' },
+    { x: -10.9, baseZ: -44, range: 8, speed: 1.06, dir: 1, kameez: '#5d4a6e', shalwar: '#4b3b59', casual: false, beard: false, role: 'woman' },
     // Central Boulevard East Sidewalk (x = +10.4..+11.6)
-    { x: 10.6, baseZ: 1, range: 9, speed: 1.12, dir: -1, kameez: '#d4cfc2', shalwar: '#c7c1b4', casual: false, beard: true },
-    { x: 11.4, baseZ: -9, range: 8, speed: 1.18, dir: 1, kameez: '#6e5c52', shalwar: '#36393f', casual: true, beard: false },
-    { x: 10.8, baseZ: -28, range: 8, speed: 1.08, dir: -1, kameez: '#556558', shalwar: '#4b594d', casual: false, beard: true },
-    { x: 11.4, baseZ: -38, range: 5.5, speed: 1.14, dir: 1, kameez: '#7d4b44', shalwar: '#2c2f36', casual: true, beard: false },
-    // Daily-life City NPCs neatly positioned at their shops & sidewalks!
-    { x: -17.5, baseZ: 23.2, range: 0, speed: 0, dir: -1, kameez: '#1d6a3e', shalwar: '#175230', casual: false, beard: true }, // City Mandi merchant
-    { x: 41.8, baseZ: -33.0, range: 0, speed: 0, dir: -1, kameez: '#1d5a8a', shalwar: '#17486e', casual: false, beard: false }, // City Dairy seller
-    { x: 25.4, baseZ: 28.0, range: 5.5, speed: 0.92, dir: 1, kameez: '#b8a48b', shalwar: '#998770', casual: false, beard: true }, // Park stroller (east of fountain)
-    { x: 39.8, baseZ: -3.0, range: 9, speed: 1.08, dir: -1, kameez: '#566b7d', shalwar: '#485968', casual: false, beard: false }, // East Residential sidewalk walker
+    { x: 10.6, baseZ: 1, range: 9, speed: 1.12, dir: -1, kameez: '#d4cfc2', shalwar: '#c7c1b4', casual: false, beard: true, role: 'man' },
+    { x: 11.4, baseZ: -9, range: 8, speed: 1.18, dir: 1, kameez: '#6e5c52', shalwar: '#36393f', casual: true, beard: false, role: 'woman' },
+    { x: 10.8, baseZ: -28, range: 8, speed: 1.08, dir: -1, kameez: '#556558', shalwar: '#4b594d', casual: false, beard: true, role: 'man' },
+    { x: 11.4, baseZ: -38, range: 5.5, speed: 1.14, dir: 1, kameez: '#7d4b44', shalwar: '#2c2f36', casual: true, beard: false, role: 'woman' },
+    { x: 10.7, baseZ: 16, range: 7, speed: 1.05, dir: -1, kameez: '#2e6f65', shalwar: '#245850', casual: false, beard: false, role: 'woman' },
+    { x: 11.5, baseZ: -18, range: 6, speed: 1.08, dir: 1, kameez: '#4a5568', shalwar: '#384152', casual: true, beard: true, role: 'man' },
+    { x: 10.9, baseZ: -52, range: 8, speed: 1.02, dir: 1, kameez: '#b07b6e', shalwar: '#8f6257', casual: false, beard: false, role: 'woman' },
+    // Daily-life City NPCs neatly positioned at their shops, park & sidewalks!
+    { x: -17.5, baseZ: 23.2, range: 0, speed: 0, dir: -1, kameez: '#1d6a3e', shalwar: '#175230', casual: false, beard: true, role: 'man' }, // City Mandi merchant
+    { x: 41.8, baseZ: -33.0, range: 0, speed: 0, dir: -1, kameez: '#1d5a8a', shalwar: '#17486e', casual: false, beard: false, role: 'man' }, // City Dairy seller
+    { x: 25.4, baseZ: 28.0, range: 5.5, speed: 0.92, dir: 1, kameez: '#b8a48b', shalwar: '#998770', casual: false, beard: true, role: 'man', y: 0.04 }, // Park stroller (east of fountain)
+    { x: 18.6, baseZ: 26.0, range: 5.0, speed: 0.95, dir: -1, kameez: '#9c4e6b', shalwar: '#7a3c53', casual: false, beard: false, role: 'woman', y: 0.04 }, // Park stroller (west of fountain)
+    { x: 27.6, baseZ: 31.0, range: 3.5, speed: 0.9, dir: 1, kameez: '#3f6212', shalwar: '#365314', casual: false, beard: true, role: 'man', y: 0.04 }, // Park Mosque visitor
+    { x: 39.8, baseZ: -3.0, range: 9, speed: 1.08, dir: -1, kameez: '#566b7d', shalwar: '#485968', casual: false, beard: false, role: 'woman', y: 0.04 }, // East Residential sidewalk walker
+    { x: 39.8, baseZ: -20.0, range: 8, speed: 1.02, dir: 1, kameez: '#4f46e5', shalwar: '#3730a3', casual: true, beard: true, role: 'man', y: 0.04 }, // East Residential extra walker
     // Outer ring, Cricket Ground & Industrial District active NPCs!
-    { x: 48.0, baseZ: 32.0, range: 4.5, speed: 1.25, dir: 1, kameez: '#dcd6c8', shalwar: '#28303b', casual: true, beard: false }, // Cricket player
-    { x: 60.0, baseZ: 32.0, range: 4.5, speed: 1.18, dir: -1, kameez: '#2e6e48', shalwar: '#264d36', casual: true, beard: true }, // Cricket fielder
-    { x: 65.5, baseZ: -8.0, range: 14, speed: 1.12, dir: -1, kameez: '#4b5c6e', shalwar: '#3d4c5c', casual: false, beard: true }, // East outer avenue walker
-    { x: -65.5, baseZ: -12.0, range: 14, speed: 1.15, dir: 1, kameez: '#8f6b47', shalwar: '#3a3430', casual: true, beard: false }, // West industrial worker
+    { x: 48.0, baseZ: 32.0, range: 4.5, speed: 1.25, dir: 1, kameez: '#dcd6c8', shalwar: '#28303b', casual: true, beard: false, role: 'man', y: 0.04 }, // Cricket player
+    { x: 60.0, baseZ: 32.0, range: 4.5, speed: 1.18, dir: -1, kameez: '#2e6e48', shalwar: '#264d36', casual: true, beard: true, role: 'man', y: 0.04 }, // Cricket fielder
+    { x: 65.5, baseZ: -8.0, range: 14, speed: 1.12, dir: -1, kameez: '#4b5c6e', shalwar: '#3d4c5c', casual: false, beard: true, role: 'man', y: 0.04 }, // East outer avenue walker
+    { x: 65.5, baseZ: -24.0, range: 10, speed: 1.0, dir: 1, kameez: '#8b4c70', shalwar: '#6f3b58', casual: false, beard: false, role: 'woman', y: 0.04 }, // East outer fashion shopper
+    { x: -65.5, baseZ: -12.0, range: 14, speed: 1.15, dir: 1, kameez: '#8f6b47', shalwar: '#3a3430', casual: true, beard: false, role: 'man', y: 0.04 }, // West industrial worker
+    { x: -30.5, baseZ: 24.0, range: 10, speed: 1.04, dir: -1, kameez: '#2f6f6a', shalwar: '#255753', casual: false, beard: false, role: 'woman', y: 0.04 }, // West dealership shopper
+    // North Ring Hospital & Pharmacy Walkers
+    { x: 16.0, baseZ: -68.2, range: 0, speed: 0, dir: -1, kameez: '#9f4f64', shalwar: '#7d3d4e', casual: false, beard: false, role: 'woman', y: 0.04, fixedYaw: Math.PI }, // Hospital visitor
+    { x: 48.0, baseZ: -68.2, range: 0, speed: 0, dir: -1, kameez: '#4a5568', shalwar: '#2d3748', casual: true, beard: true, role: 'man', y: 0.04, fixedYaw: Math.PI }, // Pharmacy visitor
+    // South Outer Ring Highway Sidewalk
+    { x: -16.0, baseZ: 53.8, range: 0, speed: 0, dir: 1, kameez: '#7f3f58', shalwar: '#5e2e41', casual: false, beard: false, role: 'woman', y: 0.04, fixedYaw: Math.PI }, // Bakery shopper
+    { x: 48.0, baseZ: 53.8, range: 0, speed: 0, dir: 1, kameez: '#3b5b73', shalwar: '#2c4457', casual: false, beard: true, role: 'man', y: 0.04, fixedYaw: Math.PI }, // Super Mart shopper
+    // Dedicated Role NPCs: Doctors at Hospital & Pharmacy, Molvi at City Park Mosque!
+    { x: 22.0, baseZ: -67.8, range: 0, speed: 0, dir: -1, kameez: '#f1f5f9', shalwar: '#e2e8f0', casual: true, beard: false, role: 'doctor', y: 0.04, fixedYaw: Math.PI }, // City General Hospital Doctor
+    { x: 56.0, baseZ: -67.8, range: 0, speed: 0, dir: -1, kameez: '#f8fafc', shalwar: '#cbd5e1', casual: true, beard: true, role: 'doctor', y: 0.04, fixedYaw: Math.PI }, // Shifa Pharmacy Doctor
+    { x: 22.0, baseZ: 33.4, range: 0, speed: 0, dir: -1, kameez: '#f8fafc', shalwar: '#f1f5f9', casual: false, beard: true, role: 'molvi', y: 0.04, fixedYaw: Math.PI }, // City Park Mosque Molvi
   ];
   pedPresets.forEach((p, idx) => {
     const npc = createPakistaniCharacter({
@@ -693,9 +729,14 @@ export function buildCityWorld(
       hasBeard: p.beard,
       casualTrousers: p.casual,
       isNpc: true,
-      scale: 0.96 + (idx % 3) * 0.03,
+      role: p.role,
+      variantSeed: idx,
+      scale: p.role === 'woman' ? 0.94 + (idx % 2) * 0.03 : 0.96 + (idx % 3) * 0.03,
     });
-    npc.root.position.set(p.x, 0.18, p.baseZ);
+    npc.root.position.set(p.x, p.y ?? 0.18, p.baseZ);
+    if (p.fixedYaw !== undefined) {
+      npc.root.rotation.y = p.fixedYaw;
+    }
     group.add(npc.root);
     pedestrians.push({
       char: npc,
@@ -705,6 +746,7 @@ export function buildCityWorld(
       speed: p.speed,
       dir: p.dir,
       phase: idx * 0.85,
+      fixedYaw: p.fixedYaw,
     });
   });
 
@@ -825,19 +867,19 @@ export function buildCityWorld(
     );
     const door = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.5, 2.5, 0.18)), mats.woodDark);
     if (facing === '-x') {
-      sign.position.set(-w * 0.5 - 0.12, 3.3, 0);
+      sign.position.set(-w * 0.5 - 0.72, 3.3, 0);
       sign.rotation.y = -Math.PI * 0.5;
-      door.position.set(-w * 0.5 - 0.08, 1.25, 0);
+      door.position.set(-w * 0.5 - 0.58, 1.25, 0);
       door.rotation.y = -Math.PI * 0.5;
     } else if (facing === '+x') {
-      sign.position.set(w * 0.5 + 0.12, 3.3, 0);
+      sign.position.set(w * 0.5 + 0.72, 3.3, 0);
       sign.rotation.y = Math.PI * 0.5;
-      door.position.set(w * 0.5 + 0.08, 1.25, 0);
+      door.position.set(w * 0.5 + 0.58, 1.25, 0);
       door.rotation.y = Math.PI * 0.5;
     } else {
-      sign.position.set(0, 3.3, -d * 0.5 - 0.12);
+      sign.position.set(0, 3.3, -d * 0.5 - 0.72);
       sign.rotation.y = Math.PI;
-      door.position.set(0, 1.25, -d * 0.5 - 0.08);
+      door.position.set(0, 1.25, -d * 0.5 - 0.58);
     }
     sign.userData.keepOnGlbSwap = true;
     door.userData.keepOnGlbSwap = true;
@@ -1610,12 +1652,14 @@ export function buildCityWorld(
       hasBeard: i % 2 === 0,
       casualTrousers: cfg.casual ?? true,
       isNpc: true,
+      role: i === 5 ? 'woman' : 'man',
+      variantSeed: i + 30,
       scale: 0.96,
     });
     ch.root.position.set(cfg.x, 0.16, cfg.z);
     ch.root.rotation.y = cfg.yaw;
     group.add(ch.root);
-    pedestrians.push({ char: ch, x: cfg.x, baseZ: cfg.z, range: 0, speed: 0, dir: 1, phase: i * 0.8 });
+    pedestrians.push({ char: ch, x: cfg.x, baseZ: cfg.z, range: 0, speed: 0, dir: 1, phase: i * 0.8, fixedYaw: cfg.yaw });
   });
 
   const interactions: InteractionZone[] = [
@@ -1662,7 +1706,7 @@ export function buildCityWorld(
     { id: 'c_travel', kind: 'travel', label: 'GT Road → Village', x: 0, z: 28, radius: 5.5, targetEnv: 'village' },
   ];
 
-  // --- Live Multi-Avenue City Traffic (Cars, Taxi, Bus & Bikes on all avenues & outer ring!) ---
+  // --- Calm, Normal City Traffic (no road rush!) ---
   const trafficSpecs: Array<{
     x: number;
     z: number;
@@ -1674,25 +1718,16 @@ export function buildCityWorld(
     modelId: string;
     pose: 'car' | 'rickshaw' | 'bike' | 'bus';
   }> = [
-    // Central Boulevard
-    { x: -2.85, z: -48, axis: 'z', dir: 1, speed: 6.6, min: -74, max: 44, modelId: 'sedan_car', pose: 'car' },
-    { x: -2.85, z: -12, axis: 'z', dir: 1, speed: 5.8, min: -74, max: 44, modelId: 'taxi', pose: 'rickshaw' },
-    { x: 2.85, z: 18, axis: 'z', dir: -1, speed: 7.4, min: -74, max: 44, modelId: 'nissan_gtr', pose: 'car' },
-    { x: -4.2, z: 8, axis: 'z', dir: 1, speed: 6.8, min: -74, max: 44, modelId: 'ybr_125', pose: 'bike' },
-    // West & East Avenues
-    { x: -34.2, z: -42, axis: 'z', dir: 1, speed: 6.2, min: -66, max: 36, modelId: 'hatchback', pose: 'car' },
-    { x: 34.2, z: 16, axis: 'z', dir: -1, speed: 6.7, min: -66, max: 36, modelId: 'range_rover', pose: 'car' },
-    { x: 37.8, z: -32, axis: 'z', dir: 1, speed: 6.4, min: -66, max: 36, modelId: 'honda_70', pose: 'bike' },
-    // Cross-Avenues
-    { x: -30, z: 14.0, axis: 'x', dir: 1, speed: 6.4, min: -74, max: 74, modelId: 'suv', pose: 'car' },
-    { x: 30, z: -46.0, axis: 'x', dir: -1, speed: 6.1, min: -74, max: 74, modelId: 'taxi', pose: 'rickshaw' },
-    { x: -20, z: -18, axis: 'x', dir: 1, speed: 6.3, min: -74, max: 74, modelId: 'extra_car', pose: 'car' },
-    // Outer GTA Ring Highway (Buses, Dodge Charger, Cars & Bikes!)
+    // Central Boulevard (calm & spacious)
+    { x: -2.85, z: -36, axis: 'z', dir: 1, speed: 5.8, min: -74, max: 44, modelId: 'sedan_car', pose: 'car' },
+    { x: 2.85, z: 18, axis: 'z', dir: -1, speed: 5.6, min: -74, max: 44, modelId: 'taxi', pose: 'rickshaw' },
+    // Side Avenue & Cross Street
+    { x: 34.2, z: 10, axis: 'z', dir: -1, speed: 6.0, min: -66, max: 36, modelId: 'suv', pose: 'car' },
+    { x: -30, z: 14.0, axis: 'x', dir: 1, speed: 5.8, min: -74, max: 74, modelId: 'hatchback', pose: 'car' },
+    // Outer Highway (1 Bus + 1 Bike + 1 Sports Car spaced far apart)
     { x: -72, z: -55, axis: 'z', dir: 1, speed: 5.2, min: -74, max: 52, modelId: 'bus', pose: 'bus' },
-    { x: 72, z: 32, axis: 'z', dir: -1, speed: 8.2, min: -74, max: 52, modelId: 'dodge_charger', pose: 'car' },
-    { x: -42, z: -74, axis: 'x', dir: 1, speed: 5.4, min: -74, max: 74, modelId: 'bus', pose: 'bus' },
-    { x: 40, z: 50, axis: 'x', dir: -1, speed: 7.4, min: -74, max: 74, modelId: 'sedan_car', pose: 'car' },
-    { x: -8, z: 50, axis: 'x', dir: 1, speed: 6.8, min: -74, max: 74, modelId: 'taxi', pose: 'rickshaw' },
+    { x: 72, z: 32, axis: 'z', dir: -1, speed: 6.8, min: -74, max: 52, modelId: 'ybr_125', pose: 'bike' },
+    { x: -20, z: 50, axis: 'x', dir: 1, speed: 6.2, min: -74, max: 74, modelId: 'nissan_gtr', pose: 'car' },
   ];
   const driverColors = ['#3c4046', '#566b7d', '#dcd6c8', '#6c2e32', '#5f6b56', '#26384d', '#b8a48b'];
   trafficSpecs.forEach((ts, idx) => {
@@ -1846,7 +1881,7 @@ export function buildCityWorld(
           p.char.root.rotation.y = p.dir > 0 ? 0 : Math.PI;
           p.char.updateAnimation(delta, elapsed + p.phase, 0.45, 0);
         } else {
-          p.char.root.rotation.y = p.x < 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
+          p.char.root.rotation.y = p.fixedYaw !== undefined ? p.fixedYaw : p.x < 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
           p.char.updateAnimation(delta, elapsed + p.phase, 0, 0);
         }
       }

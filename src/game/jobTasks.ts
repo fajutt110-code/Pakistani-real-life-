@@ -65,7 +65,7 @@ export const JOB_ROUTE_PLANS: Record<string, JobRoutePlan> = {
     assignVehicleType: 'bike',
     assignVehicleId: 'ybr_125',
     steps: [
-      { id: 'pr1', label: 'Dak Pickup', instruction: 'Bike par Masjid chowk se khat & parcel uthayein', x: 16, z: -26, radius: 4.5, farePkr: 250, doneToast: 'Dak bag loaded on bike! (+Rs. 250)' },
+      { id: 'pr1', label: 'Dak Pickup', instruction: 'Bike par Masjid chowk se khat & parcel uthayein', x: 5.6, z: -26, radius: 4.5, farePkr: 250, doneToast: 'Dak bag loaded on bike! (+Rs. 250)' },
       { id: 'pr2', label: 'Drop: BHU Clinic', instruction: 'Govt. BHU Clinic ko parcel deliver karein', x: 28, z: -37.2, radius: 4.8, farePkr: 450, doneToast: 'Clinic parcel delivered! (+Rs. 450)' },
       { id: 'pr3', label: 'Drop: Desi Tailor', instruction: 'Desi Tailor ko speed-post khat dein', x: -44, z: 18.8, radius: 4.8, farePkr: 450, doneToast: 'Tailor mail delivered! (+Rs. 450)' },
       { id: 'pr4', label: 'Drop: Pakka House', instruction: 'Pakka Brick House par akhri parcel pohnchayein', x: 0, z: 24.5, radius: 4.8, farePkr: 500, doneToast: 'Postman shift complete! (+Rs. 500)' },

@@ -733,7 +733,7 @@ export const VILLAGE_MARKERS: MapMarker[] = [
   { id: 'v_chakki', label: 'Job: Chakki & Farm Helper', x: -46, z: -8.2, kind: 'jobs', jobId: 'farm_helper' },
   { id: 'v_godown', label: 'Job: Brickwork & Godown Mazdoor', x: -68.5, z: -46, kind: 'jobs', jobId: 'construction' },
   { id: 'v_dairy_job', label: 'Job: Dairy & Milk Delivery', x: 41, z: -10.0, kind: 'jobs', jobId: 'dairy_helper' },
-  { id: 'v_post_job', label: 'Job: Postman / Courier Rider', x: 16, z: -26, kind: 'jobs', jobId: 'post_rider' },
+  { id: 'v_post_job', label: 'Job: Postman / Courier Rider', x: 5.6, z: -26, kind: 'jobs', jobId: 'post_rider' },
   { id: 'v_dairy_shop', label: 'Village Milk & Egg Shop', x: 41, z: -8.2, kind: 'dairy_shop' },
   { id: 'v_workshop', label: 'Kisan Auto Workshop (Repair)', x: -68.5, z: 16, kind: 'garage' },
   { id: 'v_agency', label: 'Kisan Motors (Bike/Tractor/Car)', x: -46, z: 57.5, kind: 'showroom' },

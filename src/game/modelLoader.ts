@@ -94,8 +94,14 @@ export async function loadVehicleManifest(): Promise<string[]> {
 export async function resolveAllVehicleModels(): Promise<Record<string, string | null>> {
   if (matchedMapCache) return matchedMapCache;
   const files = await loadVehicleManifest();
+  const charExclude = /(?:^|[\s_-])(hero|protagonist|main\s*char|player|doctor|doc|medic|nurse|surgeon|molvi|maulvi|imam|sheikh|mullah|cleric|woman|women|female|girl|lady|auntie|mother|sister|man|men|male|boy|guy|citizen|villager|worker|human|person|npc|character)(?:$|[\s_.-]|\d)/i;
   const normalized = files
-    .filter((file) => !file.toLowerCase().includes('school bus'))
+    .filter((file) => {
+      const low = file.toLowerCase();
+      if (low.includes('school bus')) return false;
+      if (charExclude.test(low.replace(/[_-]+/g, ' '))) return false;
+      return true;
+    })
     .map((file) => ({ file, low: file.toLowerCase() }));
   const result: Record<string, string | null> = {};
   const claimed = new Set<string>();

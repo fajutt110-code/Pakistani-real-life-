@@ -20,6 +20,7 @@ import {
   buildVehicleById,
 } from './props';
 import { createPakistaniCharacter, HumanCharacter } from './character';
+import { CharacterRole } from './characterLoader';
 import { ColliderBox, DrivableVehicle, InteractionZone, WorldContext } from './types';
 import { createExactGlbProp, mountExactGlb, WORLD_GLB } from './worldAssetLoader';
 
@@ -405,30 +406,25 @@ export function buildVillageWorld(
       house.add(gate);
     }
 
-    // Upgrade NPC brick house to uploaded GLB house variety (keeps user's 3 village homes untouched!)
-    const npcHouseGlbs = [
-      WORLD_GLB.britsHouse,
-      WORLD_GLB.townHouse,
-      WORLD_GLB.largeTownHouse,
-      WORLD_GLB.cottage,
-      WORLD_GLB.houseWithDriveway,
-    ];
-    const hIdx = Math.abs(Math.round(x * 3 + z * 7)) % npcHouseGlbs.length;
-    mountExactGlb(house, npcHouseGlbs[hIdx], {
-      maxFootprint: { w: w + 0.4, d: d + 0.4 },
-      targetHeight: stories >= 2 ? 7.6 : 5.6,
+    // Keep ONLY the cozy small house GLB model (cottage) for NPC village houses
+    // (Player's 3 village houses stay untouched & safe!)
+    const smallW = Math.min(w, 7.2);
+    const smallD = Math.min(d, 6.0);
+    mountExactGlb(house, WORLD_GLB.cottage, {
+      maxFootprint: { w: smallW, d: smallD },
+      targetHeight: 4.5,
     });
 
     group.add(house);
 
-    // Axis-aligned approximate collision box
-    const halfX = Math.abs(Math.cos(rotY)) * (w * 0.5) + Math.abs(Math.sin(rotY)) * (d * 0.5);
-    const halfZ = Math.abs(Math.sin(rotY)) * (w * 0.5) + Math.abs(Math.cos(rotY)) * (d * 0.5);
+    // Axis-aligned approximate collision box matching compact small house
+    const halfX = Math.abs(Math.cos(rotY)) * (smallW * 0.5) + Math.abs(Math.sin(rotY)) * (smallD * 0.5);
+    const halfZ = Math.abs(Math.sin(rotY)) * (smallW * 0.5) + Math.abs(Math.cos(rotY)) * (smallD * 0.5);
     colliders.push({
-      minX: x - halfX - 0.3,
-      maxX: x + halfX + 0.3,
-      minZ: z - halfZ - 0.3,
-      maxZ: z + halfZ + 0.3,
+      minX: x - halfX - 0.25,
+      maxX: x + halfX + 0.25,
+      minZ: z - halfZ - 0.25,
+      maxZ: z + halfZ + 0.25,
     });
   };
 
@@ -593,8 +589,8 @@ export function buildVillageWorld(
     const signTex = trackTex(createSignboardTexture({ title, urdu, subtitle, bgColor }));
     const signMat = trackMat(new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.62 }));
     const sign = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w - 0.3, 1.15, 0.14)), signMat);
-    sign.position.set(0, 3.25, d * 0.5 + 0.34);
-    sign.castShadow = true;
+    sign.position.set(0, 3.25, d * 0.5 + 0.68);
+    sign.castShadow = false;
     sign.userData.keepOnGlbSwap = true;
     shop.add(sign);
 
@@ -732,34 +728,34 @@ export function buildVillageWorld(
   buildBrickHouse({
     x: -10.5,
     z: -19.5,
-    w: 9.2,
-    d: 7.4,
-    h: 3.4,
+    w: 7.0,
+    d: 5.8,
+    h: 3.1,
     rotY: Math.PI * 0.5,
     wallMat: mats.brickRed,
     accentMat: mats.plasterWarm,
-    stories: 2,
+    stories: 1,
   });
   buildMudHouse(-10.8, -32.0, 8.2, 6.2, Math.PI * 0.5);
   buildBrickHouse({
     x: -18.5,
     z: 14.5,
-    w: 7.8,
-    d: 6.8,
-    h: 3.3,
+    w: 6.8,
+    d: 5.8,
+    h: 3.1,
     rotY: Math.PI * 0.5,
     wallMat: mats.brickLight,
     accentMat: mats.concrete,
     stories: 1,
   });
 
-  // East side: quiet residential brick house replacing crowded central Chai stall
+  // East side: quiet small residential house
   buildBrickHouse({
     x: 9.8,
     z: -11.5,
-    w: 7.4,
-    d: 6.2,
-    h: 3.2,
+    w: 6.8,
+    d: 5.8,
+    h: 3.1,
     rotY: -Math.PI * 0.5,
     wallMat: mats.brickLight,
     accentMat: mats.plasterWarm,
@@ -768,9 +764,9 @@ export function buildVillageWorld(
   buildBrickHouse({
     x: 11.2,
     z: -24.5,
-    w: 8.8,
-    d: 7.2,
-    h: 3.3,
+    w: 7.0,
+    d: 5.8,
+    h: 3.1,
     rotY: -Math.PI * 0.5,
     wallMat: mats.plasterOchre,
     accentMat: mats.plasterWarm,
@@ -780,13 +776,13 @@ export function buildVillageWorld(
   buildBrickHouse({
     x: 11.0,
     z: -38.0,
-    w: 9.6,
-    d: 7.5,
-    h: 3.4,
+    w: 7.0,
+    d: 5.8,
+    h: 3.1,
     rotY: -Math.PI * 0.5,
     wallMat: mats.brickRed,
     accentMat: mats.concrete,
-    stories: 2,
+    stories: 1,
   });
 
   // --- Govt. Primary School Building with Green Trim ---
@@ -801,7 +797,7 @@ export function buildVillageWorld(
   school.add(schBand);
   const schSignTex = trackTex(createSignboardTexture({ title: 'GOVT. PRIMARY SCHOOL', urdu: 'گورنمنٹ پرائمری سکول', subtitle: 'EDUCATION · VILLAGE PRIDE', bgColor: '#1a5236' }));
   const schSign = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(7.2, 1.05, 0.14)), trackMat(new THREE.MeshStandardMaterial({ map: schSignTex, roughness: 0.58 })));
-  schSign.position.set(0, 3.1, 3.7);
+  schSign.position.set(0, 3.1, 4.45);
   schSign.userData.keepOnGlbSwap = true;
   school.add(schSign);
   const flagPole = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.05, 0.06, 6.2, 8)), mats.steelPole);
@@ -1390,7 +1386,7 @@ export function buildVillageWorld(
       trackGeo(new THREE.BoxGeometry(4.4, 0.95, 0.12)),
       trackMat(new THREE.MeshStandardMaterial({ map: sTex, roughness: 0.55 })),
     );
-    board.position.set(0, 3.22, -d * 0.5 - 0.18);
+    board.position.set(0, 3.22, -d * 0.5 - 0.68);
     board.rotation.y = Math.PI;
     board.userData.keepOnGlbSwap = true;
     pGroup.add(board);
@@ -1901,7 +1897,7 @@ export function buildVillageWorld(
       trackGeo(new THREE.BoxGeometry(Math.min(6.4, opts.w * 0.9), 1.02, 0.14)),
       trackMat(new THREE.MeshStandardMaterial({ map: sTex, roughness: 0.52 })),
     );
-    sign.position.set(0, opts.h - 0.55, opts.d * 0.5 + 0.36);
+    sign.position.set(0, opts.h - 0.55, opts.d * 0.5 + 0.68);
     sign.userData.keepOnGlbSwap = true;
     b.add(sign);
 
@@ -2227,7 +2223,7 @@ export function buildVillageWorld(
     { id: 'v_chakki', kind: 'jobs', jobId: 'farm_helper', label: 'Job: Chakki & Farm Helper', x: -46, z: -8.2, radius: 4.6 },
     { id: 'v_godown', kind: 'jobs', jobId: 'construction', label: 'Job: Brickwork Mazdoor', x: -68.5, z: -46, radius: 4.8 },
     { id: 'v_dairy_job', kind: 'jobs', jobId: 'dairy_helper', label: 'Job: Dairy Milk Delivery', x: 41, z: -10.8, radius: 3.6 },
-    { id: 'v_post_job', kind: 'jobs', jobId: 'post_rider', label: 'Job: Postman / Courier Rider', x: 16, z: -26, radius: 4.2 },
+    { id: 'v_post_job', kind: 'jobs', jobId: 'post_rider', label: 'Job: Postman / Courier Rider', x: 5.6, z: -26, radius: 4.2 },
     { id: 'v_home', kind: 'home', label: 'Charpai Rest / Sleep', x: 5.1, z: -1.6, radius: 3.0 },
     { id: 'v_masjid', kind: 'home', label: 'Jamia Masjid Courtyard (Rest)', x: 16, z: -49.5, radius: 4.2 },
     // 4 Separate Enterable Farm Plots (Khet #1..#4)
@@ -2259,7 +2255,7 @@ export function buildVillageWorld(
     { id: 'v_travel', kind: 'travel', label: 'GT Road → City', x: 0, z: -42, radius: 4.8, targetEnv: 'city' },
   ];
 
-  // --- 12. Lively Multi-Road Village Crowd (12 Active NPCs across Chowk, Fields & Mohalla!) ---
+  // --- 12. Lively Multi-Road Village Crowd (Doctor at Clinic, Molvi at Masjid, Mixed & Duplicated Man/Woman NPCs!) ---
   const villagerConfigs: Array<{
     x: number;
     baseZ: number;
@@ -2267,47 +2263,63 @@ export function buildVillageWorld(
     speed: number;
     dir: number;
     axis?: 'x' | 'z';
+    role?: CharacterRole;
+    fixedYaw?: number;
     outfit: { id: string; label: string; kameez: string; shalwar: string; trim: string };
     skin: number;
   }> = [
     // Main village road shoulders (strictly clear of shops, fields & traffic!)
-    { x: 2.75, baseZ: -12, range: 11, speed: 1.05, dir: 1, outfit: { id: 'v1', label: '', kameez: '#6a7a68', shalwar: '#5c695a', trim: '#4e594c' }, skin: 0xf2dfc8 },
-    { x: -2.75, baseZ: -16, range: 11, speed: 1.0, dir: -1, outfit: { id: 'v2', label: '', kameez: '#9c8b76', shalwar: '#8e7d69', trim: '#786957' }, skin: 0xe6ccb0 },
-    { x: 2.75, baseZ: -25, range: 5, speed: 1.1, dir: -1, outfit: { id: 'v3', label: '', kameez: '#4a5d6c', shalwar: '#3e4e5b', trim: '#313d47' }, skin: 0xefd7be },
+    { x: 2.75, baseZ: -12, range: 11, speed: 1.05, dir: 1, role: 'man', outfit: { id: 'v1', label: '', kameez: '#6a7a68', shalwar: '#5c695a', trim: '#4e594c' }, skin: 0xf2dfc8 },
+    { x: -2.75, baseZ: -16, range: 11, speed: 1.0, dir: -1, role: 'woman', outfit: { id: 'v2', label: '', kameez: '#9c4e6b', shalwar: '#7d3d55', trim: '#633043' }, skin: 0xe6ccb0 },
+    { x: 2.75, baseZ: -25, range: 5, speed: 1.1, dir: -1, role: 'man', outfit: { id: 'v3', label: '', kameez: '#4a5d6c', shalwar: '#3e4e5b', trim: '#313d47' }, skin: 0xefd7be },
+    { x: -2.75, baseZ: 4, range: 9, speed: 0.96, dir: 1, role: 'woman', outfit: { id: 'v3b', label: '', kameez: '#7d4c8c', shalwar: '#623a6e', trim: '#4c2c56' }, skin: 0xf0d6ba },
+    { x: 2.75, baseZ: 10, range: 8, speed: 1.0, dir: -1, role: 'man', outfit: { id: 'v3c', label: '', kameez: '#3f5a4a', shalwar: '#32483b', trim: '#26372d' }, skin: 0xedd3b8 },
     // Shopkeepers neatly positioned at their spread-out district counters
-    { x: -5.6, baseZ: -8.2, range: 0, speed: 0, dir: 1, outfit: { id: 'v4', label: '', kameez: '#dcd6c8', shalwar: '#c7c1b4', trim: '#b5ad9c' }, skin: 0xedd3b8 }, // Karyana shopkeeper
-    { x: 29, baseZ: -8.0, range: 0, speed: 0, dir: -1, outfit: { id: 'v5', label: '', kameez: '#7d4432', shalwar: '#3c3834', trim: '#5c3022' }, skin: 0xe8cab0 }, // Chai-wala (East lane)
-    { x: -8.8, baseZ: -4.8, range: 0, speed: 0, dir: 1, outfit: { id: 'v6', label: '', kameez: '#5f6b56', shalwar: '#4c5745', trim: '#3d4537' }, skin: 0xf0d6ba }, // Farmer by khet
-    // Cross-road shoulders (west/east clear of charpai, farm plot & dairy pen!)
-    { x: -23, baseZ: -6.2, range: 10, speed: 1.05, dir: 1, axis: 'x', outfit: { id: 'v7', label: '', kameez: '#566b7d', shalwar: '#495a69', trim: '#3b4a56' }, skin: 0xedd3b8 },
-    { x: 25, baseZ: -6.2, range: 10, speed: 1.0, dir: -1, axis: 'x', outfit: { id: 'v8', label: '', kameez: '#b8a48b', shalwar: '#9e8b74', trim: '#82715d' }, skin: 0xf2dfc8 },
-    // South Mohalla sidewalk strictly in front of public street (kept clear of Apna Ghar!)
-    { x: 10, baseZ: 19.6, range: 10, speed: 1.12, dir: 1, axis: 'x', outfit: { id: 'v9', label: '', kameez: '#3c4046', shalwar: '#32353b', trim: '#282b2f' }, skin: 0xe6ccb0 },
-    { x: 38, baseZ: 19.6, range: 8, speed: 1.08, dir: -1, axis: 'x', outfit: { id: 'v10', label: '', kameez: '#6c2e32', shalwar: '#383433', trim: '#522024' }, skin: 0xefd7be },
-    // North Bypass road shoulders (clear of School entrance & moving tractor at z = -34!)
-    { x: 18, baseZ: -30.6, range: 10, speed: 1.02, dir: 1, axis: 'x', outfit: { id: 'v11', label: '', kameez: '#26384d', shalwar: '#1f2d3f', trim: '#182433' }, skin: 0xf0d6ba },
-    { x: 36, baseZ: -30.6, range: 8, speed: 1.06, dir: -1, axis: 'x', outfit: { id: 'v12', label: '', kameez: '#dcd6c8', shalwar: '#cbc5b8', trim: '#b8b1a3' }, skin: 0xedd3b8 },
+    { x: -5.6, baseZ: -8.2, range: 0, speed: 0, dir: 1, role: 'man', outfit: { id: 'v4', label: '', kameez: '#dcd6c8', shalwar: '#c7c1b4', trim: '#b5ad9c' }, skin: 0xedd3b8 }, // Karyana shopkeeper
+    { x: 29, baseZ: -8.0, range: 0, speed: 0, dir: -1, role: 'man', outfit: { id: 'v5', label: '', kameez: '#7d4432', shalwar: '#3c3834', trim: '#5c3022' }, skin: 0xe8cab0 }, // Chai-wala (East lane)
+    { x: -8.8, baseZ: -4.8, range: 0, speed: 0, dir: 1, role: 'man', outfit: { id: 'v6', label: '', kameez: '#5f6b56', shalwar: '#4c5745', trim: '#3d4537' }, skin: 0xf0d6ba }, // Farmer by road
+    // Cross-road strictly ON the road shoulders (never in crop fields!)
+    { x: -23, baseZ: -4.2, range: 10, speed: 1.0, dir: 1, axis: 'x', role: 'man', outfit: { id: 'v7', label: '', kameez: '#566b7d', shalwar: '#495a69', trim: '#3b4a56' }, skin: 0xedd3b8 },
+    { x: 25, baseZ: -4.2, range: 10, speed: 0.98, dir: -1, axis: 'x', role: 'woman', outfit: { id: 'v8', label: '', kameez: '#b05b73', shalwar: '#8e485c', trim: '#703848' }, skin: 0xf2dfc8 },
+    { x: -34, baseZ: -4.2, range: 8, speed: 0.96, dir: 1, axis: 'x', role: 'woman', outfit: { id: 'v8b', label: '', kameez: '#3b7d72', shalwar: '#2e635a', trim: '#224a43' }, skin: 0xe8cab0 },
+    { x: 38, baseZ: -4.2, range: 8, speed: 1.02, dir: -1, axis: 'x', role: 'man', outfit: { id: 'v8c', label: '', kameez: '#6b5e4c', shalwar: '#554a3c', trim: '#40382d' }, skin: 0xedd3b8 },
+    // South Mohalla strictly ON the road (never in fields or Apna Ghar!)
+    { x: 10, baseZ: 22.0, range: 10, speed: 1.05, dir: 1, axis: 'x', role: 'man', outfit: { id: 'v9', label: '', kameez: '#3c4046', shalwar: '#32353b', trim: '#282b2f' }, skin: 0xe6ccb0 },
+    { x: 38, baseZ: 22.0, range: 8, speed: 1.02, dir: -1, axis: 'x', role: 'woman', outfit: { id: 'v10', label: '', kameez: '#8f3f4a', shalwar: '#70313a', trim: '#54242b' }, skin: 0xefd7be },
+    { x: -12, baseZ: 22.0, range: 7, speed: 0.98, dir: 1, axis: 'x', role: 'woman', outfit: { id: 'v10b', label: '', kameez: '#4c7091', shalwar: '#3b5873', trim: '#2d4459' }, skin: 0xf2dfc8 },
+    // North Bypass strictly ON the road (never in fodder field!)
+    { x: 18, baseZ: -34.0, range: 10, speed: 1.0, dir: 1, axis: 'x', role: 'man', outfit: { id: 'v11', label: '', kameez: '#26384d', shalwar: '#1f2d3f', trim: '#182433' }, skin: 0xf0d6ba },
+    { x: 36, baseZ: -34.0, range: 8, speed: 1.02, dir: -1, axis: 'x', role: 'woman', outfit: { id: 'v12', label: '', kameez: '#a86478', shalwar: '#885060', trim: '#6b3e4b' }, skin: 0xedd3b8 },
+    { x: -18, baseZ: -34.0, range: 8, speed: 0.98, dir: 1, axis: 'x', role: 'man', outfit: { id: 'v12b', label: '', kameez: '#5c6e58', shalwar: '#495746', trim: '#384236' }, skin: 0xe6ccb0 },
     // Active daily-life NPCs at Mandi, Chakki, Dairy Shop, Workshop, Dhaba & Kisan Motors (NONE near Apna Ghar!)
-    { x: -24, baseZ: -9.8, range: 0, speed: 0, dir: 1, outfit: { id: 'v13', label: '', kameez: '#2c6644', shalwar: '#245236', trim: '#1c402a' }, skin: 0xefd7be }, // Mandi trader
-    { x: 41, baseZ: -9.8, range: 0, speed: 0, dir: 1, outfit: { id: 'v14', label: '', kameez: '#255880', shalwar: '#1f496b', trim: '#193b57' }, skin: 0xf2dfc8 }, // Milk & Egg shopkeeper
-    { x: 9.2, baseZ: -5.6, range: 0, speed: 0, dir: -1, outfit: { id: 'v15', label: '', kameez: '#8f6b47', shalwar: '#755638', trim: '#5c432b' }, skin: 0xe6ccb0 }, // Shepherd at dairy pen
-    { x: 46, baseZ: 56.2, range: 0, speed: 0, dir: 1, outfit: { id: 'v16', label: '', kameez: '#a89a84', shalwar: '#8f826f', trim: '#786d5c' }, skin: 0xedd3b8 }, // Highway Dhaba host
-    { x: 2.2, baseZ: 25.8, range: 0, speed: 0, dir: -1, outfit: { id: 'v17', label: '', kameez: '#6b3838', shalwar: '#4a2929', trim: '#381e1e' }, skin: 0xf0d6ba }, // Owner near Pakka Brick House
+    { x: -24, baseZ: -9.8, range: 0, speed: 0, dir: 1, role: 'man', outfit: { id: 'v13', label: '', kameez: '#2c6644', shalwar: '#245236', trim: '#1c402a' }, skin: 0xefd7be }, // Mandi trader
+    { x: 41, baseZ: -9.8, range: 0, speed: 0, dir: 1, role: 'man', outfit: { id: 'v14', label: '', kameez: '#255880', shalwar: '#1f496b', trim: '#193b57' }, skin: 0xf2dfc8 }, // Milk & Egg shopkeeper
+    { x: 9.2, baseZ: -5.6, range: 0, speed: 0, dir: -1, role: 'man', outfit: { id: 'v15', label: '', kameez: '#8f6b47', shalwar: '#755638', trim: '#5c432b' }, skin: 0xe6ccb0 }, // Shepherd at dairy pen
+    { x: 46, baseZ: 56.2, range: 0, speed: 0, dir: 1, role: 'man', outfit: { id: 'v16', label: '', kameez: '#a89a84', shalwar: '#8f826f', trim: '#786d5c' }, skin: 0xedd3b8 }, // Highway Dhaba host
+    { x: 2.2, baseZ: 25.8, range: 0, speed: 0, dir: -1, role: 'woman', outfit: { id: 'v17', label: '', kameez: '#8f4758', shalwar: '#6e3643', trim: '#522832' }, skin: 0xf0d6ba }, // Owner near Pakka Brick House
     // Outer open-world activity NPCs (South Highway Kisan Motors, Canal Bridge, West Chakki & Workshop!)
-    { x: -46, baseZ: 56.2, range: 0, speed: 0, dir: 1, outfit: { id: 'v18', label: '', kameez: '#1d4d82', shalwar: '#163b63', trim: '#102b47' }, skin: 0xefd7be }, // Kisan Motors dealer (South Highway)
-    { x: 54.5, baseZ: -6.2, range: 0, speed: 0, dir: 1, outfit: { id: 'v19', label: '', kameez: '#4f6d4a', shalwar: '#3e573a', trim: '#2f422c' }, skin: 0xf2dfc8 }, // Villager on canal bridge
-    { x: -46, baseZ: -9.8, range: 0, speed: 0, dir: 1, outfit: { id: 'v20', label: '', kameez: '#9c7e58', shalwar: '#7f6647', trim: '#665239' }, skin: 0xe6ccb0 }, // Chakki miller
-    { x: -67.8, baseZ: 16, range: 0, speed: 0, dir: 1, outfit: { id: 'v21', label: '', kameez: '#7d3f22', shalwar: '#383433', trim: '#522024' }, skin: 0xedd3b8 }, // Workshop mechanic
-    { x: 18, baseZ: 58.2, range: 18, speed: 1.1, dir: -1, axis: 'x', outfit: { id: 'v22', label: '', kameez: '#566b7d', shalwar: '#485968', trim: '#3b4956' }, skin: 0xedd3b8 }, // South highway walker
-    { x: 69.5, baseZ: -20, range: 0, speed: 0, dir: -1, outfit: { id: 'v23', label: '', kameez: '#1e4f7a', shalwar: '#163b5c', trim: '#102b42' }, skin: 0xf0d6ba }, // Bus Adda conductor
-    { x: -48, baseZ: 25.5, range: 0, speed: 0, dir: 1, outfit: { id: 'v24', label: '', kameez: '#166534', shalwar: '#14532d', trim: '#052e16' }, skin: 0xefd7be }, // Tube-Well Job Operator
-    { x: -68.5, baseZ: -44.8, range: 0, speed: 0, dir: 1, outfit: { id: 'v25', label: '', kameez: '#9a3412', shalwar: '#431407', trim: '#7c2d12' }, skin: 0xe6ccb0 }, // Brickwork Mazdoor Ustad
-    { x: 41, baseZ: -11.6, range: 0, speed: 0, dir: -1, outfit: { id: 'v26', label: '', kameez: '#0369a1', shalwar: '#0c4a6e', trim: '#075985' }, skin: 0xf2dfc8 }, // Dairy Delivery Supervisor
-    { x: 16, baseZ: -26.0, range: 0, speed: 0, dir: -1, outfit: { id: 'v27', label: '', kameez: '#991b1b', shalwar: '#450a0a', trim: '#7f1d1d' }, skin: 0xefd7be }, // Village Postman / Courier
+    { x: -46, baseZ: 56.2, range: 0, speed: 0, dir: 1, role: 'man', outfit: { id: 'v18', label: '', kameez: '#1d4d82', shalwar: '#163b63', trim: '#102b47' }, skin: 0xefd7be }, // Kisan Motors dealer (South Highway)
+    { x: 54.5, baseZ: -6.2, range: 0, speed: 0, dir: 1, role: 'man', outfit: { id: 'v19', label: '', kameez: '#4f6d4a', shalwar: '#3e573a', trim: '#2f422c' }, skin: 0xf2dfc8 }, // Villager on canal bridge
+    { x: -46, baseZ: -9.8, range: 0, speed: 0, dir: 1, role: 'man', outfit: { id: 'v20', label: '', kameez: '#9c7e58', shalwar: '#7f6647', trim: '#665239' }, skin: 0xe6ccb0 }, // Chakki miller
+    { x: -67.8, baseZ: 16, range: 0, speed: 0, dir: 1, role: 'man', outfit: { id: 'v21', label: '', kameez: '#7d3f22', shalwar: '#383433', trim: '#522024' }, skin: 0xedd3b8 }, // Workshop mechanic
+    { x: 18, baseZ: 58.2, range: 18, speed: 1.05, dir: -1, axis: 'x', role: 'man', outfit: { id: 'v22', label: '', kameez: '#566b7d', shalwar: '#485968', trim: '#3b4956' }, skin: 0xedd3b8 }, // South highway walker
+    { x: -10, baseZ: 58.2, range: 14, speed: 0.98, dir: 1, axis: 'x', role: 'woman', outfit: { id: 'v22b', label: '', kameez: '#6b4e8f', shalwar: '#533c70', trim: '#3e2d54' }, skin: 0xefd7be }, // South highway woman walker
+    { x: 69.5, baseZ: -20, range: 0, speed: 0, dir: -1, role: 'man', outfit: { id: 'v23', label: '', kameez: '#1e4f7a', shalwar: '#163b5c', trim: '#102b42' }, skin: 0xf0d6ba }, // Bus Adda conductor
+    { x: -48, baseZ: 25.5, range: 0, speed: 0, dir: 1, role: 'man', outfit: { id: 'v24', label: '', kameez: '#166534', shalwar: '#14532d', trim: '#052e16' }, skin: 0xefd7be }, // Tube-Well Job Operator
+    { x: -68.5, baseZ: -44.8, range: 0, speed: 0, dir: 1, role: 'man', outfit: { id: 'v25', label: '', kameez: '#9a3412', shalwar: '#431407', trim: '#7c2d12' }, skin: 0xe6ccb0 }, // Brickwork Mazdoor Ustad
+    { x: 41, baseZ: -11.6, range: 0, speed: 0, dir: -1, role: 'woman', outfit: { id: 'v26', label: '', kameez: '#0369a1', shalwar: '#0c4a6e', trim: '#075985' }, skin: 0xf2dfc8 }, // Dairy Delivery Supervisor
+    { x: 5.6, baseZ: -26.0, range: 0, speed: 0, dir: -1, role: 'man', outfit: { id: 'v27', label: '', kameez: '#991b1b', shalwar: '#450a0a', trim: '#7f1d1d' }, skin: 0xefd7be }, // Village Postman / Courier (beside road!)
+    // Mosque & Clinic Visitors on road/courtyard
+    { x: 13.6, baseZ: -49.2, range: 0, speed: 0, dir: 1, role: 'man', fixedYaw: 0, outfit: { id: 'v28', label: '', kameez: '#4a6b52', shalwar: '#3a5440', trim: '#2c4031' }, skin: 0xedd3b8 },
+    { x: 25.2, baseZ: -37.2, range: 0, speed: 0, dir: 1, role: 'woman', fixedYaw: 0, outfit: { id: 'v29', label: '', kameez: '#9c5268', shalwar: '#7d4153', trim: '#5e313e' }, skin: 0xf2dfc8 },
+    // Dedicated Role NPCs: Doctors at BHU Clinic & Al-Shifa Medical, Molvi at Jamia Masjid!
+    { x: 28.0, baseZ: -37.6, range: 0, speed: 0, dir: 1, role: 'doctor', fixedYaw: 0, outfit: { id: 'v_doc1', label: '', kameez: '#f1f5f9', shalwar: '#e2e8f0', trim: '#cbd5e1' }, skin: 0xf0d6ba }, // Govt. BHU Clinic Doctor
+    { x: 41.0, baseZ: -37.6, range: 0, speed: 0, dir: 1, role: 'doctor', fixedYaw: 0, outfit: { id: 'v_doc2', label: '', kameez: '#f8fafc', shalwar: '#cbd5e1', trim: '#94a3b8' }, skin: 0xedd3b8 }, // Al-Shifa Medical Doctor
+    { x: 16.0, baseZ: -49.4, range: 0, speed: 0, dir: 1, role: 'molvi', fixedYaw: 0, outfit: { id: 'v_molvi', label: '', kameez: '#f8fafc', shalwar: '#f1f5f9', trim: '#e2e8f0' }, skin: 0xe6ccb0 }, // Jamia Masjid Molvi
   ];
-  // Classic red Pakistan Post letterbox beside Postman NPC
+  // Classic red Pakistan Post letterbox beside Postman NPC (clear of fields!)
   const dakBox = new THREE.Group();
-  dakBox.position.set(17.1, 0, -26.2);
+  dakBox.position.set(6.4, 0, -26.2);
   const dakPost = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.08, 0.1, 1.0, 8)), mats.metalDark);
   dakPost.position.y = 0.5;
   dakBox.add(dakPost);
@@ -2316,7 +2328,7 @@ export function buildVillageWorld(
     trackMat(new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.45, metalness: 0.25 })),
   );
   dakBody.position.y = 1.2;
-  dakBody.castShadow = true;
+  dakBody.castShadow = false;
   dakBox.add(dakBody);
   group.add(dakBox);
   // Crisp interior room rings inside Open Walk-in Apna Ghar & separate Animal pickup spots
@@ -2330,18 +2342,24 @@ export function buildVillageWorld(
   addSpotRing(10.4, 6.4, 0x84cc16, 1.5); // Separate Goat & Sheep Pen
   addSpotRing(19.2, 5.6, 0xfbbf24, 1.4); // Separate Poultry Coop & Eggs
   addSpotRing(-8.8, -4.8, 0x22c55e, 1.05); // Khet Helper NPC (Rs. 500/hr)
-  addSpotRing(16, -26, 0xef4444, 1.45); // Village Postman / Courier Job
+  addSpotRing(5.6, -26, 0xef4444, 1.45); // Village Postman / Courier Job (beside road!)
   villagerConfigs.forEach((vc, idx) => {
+    const role: CharacterRole = vc.role ?? 'man';
     const npc = createPakistaniCharacter({
       textures,
       outfit: vc.outfit,
       skinTint: vc.skin,
-      hasBeard: idx % 2 === 0,
+      hasBeard: role === 'molvi' ? true : role === 'woman' ? false : idx % 2 === 0,
+      casualTrousers: role === 'doctor',
       isNpc: true,
-      scale: idx === 0 ? 1.0 : 0.97,
+      role,
+      variantSeed: idx,
+      scale: role === 'woman' ? 0.94 : idx === 0 ? 1.0 : 0.97,
     });
     npc.root.position.set(vc.x, 0, vc.baseZ);
-    if (vc.speed === 0) {
+    if (vc.fixedYaw !== undefined) {
+      npc.root.rotation.y = vc.fixedYaw;
+    } else if (vc.speed === 0) {
       npc.root.rotation.y = vc.x < 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
     }
     group.add(npc.root);
@@ -2365,8 +2383,8 @@ export function buildVillageWorld(
     setFarmVisual,
     setFarmPlotVisual,
     bounds: { minX: -84, maxX: 84, minZ: -84, maxZ: 74 },
-    spawn: { x: 0.4, z: 4.5, yaw: Math.PI }, // Facing down the village road toward shops & mosque
-    cameraYaw: 0.14,
+    spawn: { x: -24.0, z: 24.4, yaw: 0 }, // Directly in front of your own Apna Ghar!
+    cameraYaw: 0,
     getDynamicObstacles: () => {
       const list: Array<{ x: number; z: number; rx: number; rz: number }> = [];
       for (const vt of movingVillageTraffic) {

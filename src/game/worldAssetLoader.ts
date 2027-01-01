@@ -85,7 +85,8 @@ function encodeModelUrl(filename: string): string {
   return `/models/${encodeURIComponent(filename)}`;
 }
 
-const EXCLUDED_HEAVY_OR_BROKEN = /lamp post by anonymous|school bus|2evqdfgg1h3/i;
+const EXCLUDED_HEAVY_OR_BROKEN =
+  /lamp post by anonymous|school bus|2evqdfgg1h3|(?:^|[\s_-])(hero|protagonist|main\s*char|player|doctor|doc|medic|nurse|surgeon|molvi|maulvi|imam|sheikh|mullah|cleric|woman|women|female|girl|lady|auntie|mother|sister|man|men|male|boy|guy|citizen|villager|worker|human|person|npc|character)(?:$|[\s_.-]|\d)/i;
 
 /**
  * Resolves verified lightweight Step 2–5 GLB files from /models/manifest.json.
@@ -278,10 +279,16 @@ function clearAndMount(
   },
 ): void {
   const instance = template.clone(true);
+  let meshCount = 0;
+  instance.traverse((obj) => {
+    if (obj instanceof THREE.Mesh) meshCount++;
+  });
+  const allowCast = opts.castShadow === true && meshCount <= 16;
+  const allowReceive = meshCount <= 28;
   instance.traverse((obj) => {
     if (obj instanceof THREE.Mesh) {
-      obj.castShadow = opts.castShadow ?? true;
-      obj.receiveShadow = true;
+      obj.castShadow = allowCast;
+      obj.receiveShadow = allowReceive;
     }
   });
 
